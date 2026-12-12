@@ -58,7 +58,16 @@ const csrfNames = ['POST', 'PUT', 'PATCH', 'DELETE'];
 const otpAttempts = new Map();
 const pushPublicKey = process.env.VAPID_PUBLIC_KEY || '';
 const pushPrivatePath = process.env.VAPID_PRIVATE_KEY_PATH ? path.resolve(backendDir, process.env.VAPID_PRIVATE_KEY_PATH) : '';
-const pushPrivateKey = process.env.VAPID_PRIVATE_KEY || (pushPrivatePath && existsSync(pushPrivatePath) ? readFileSync(pushPrivatePath, 'utf8') : '');
+function readVapidPrivateKey() {
+  if (process.env.VAPID_PRIVATE_KEY) return process.env.VAPID_PRIVATE_KEY.trim();
+  if (!pushPrivatePath || !existsSync(pushPrivatePath)) return '';
+  const stored = readFileSync(pushPrivatePath, 'utf8').trim();
+  if (stored.includes('-----BEGIN')) {
+    return crypto.createPrivateKey(stored).export({ format: 'jwk' }).d || '';
+  }
+  return stored;
+}
+const pushPrivateKey = readVapidPrivateKey();
 if (pushPublicKey && pushPrivateKey) {
   webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@example.com', pushPublicKey, pushPrivateKey);
 }

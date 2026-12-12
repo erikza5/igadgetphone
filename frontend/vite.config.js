@@ -18,12 +18,12 @@ export default defineConfig({
     },
   },
   server: {
+    port: 5173,
+    strictPort: true,
+    allowedHosts: ['.trycloudflare.com'],
     proxy: {
       '/api/v2': 'http://127.0.0.1:8000',
-      '/assets': {
-        target: 'http://localhost',
-        rewrite: (path) => `/Igadget_next${path}`,
-      },
+      '/assets': 'http://127.0.0.1:8000',
     },
   },
 });
