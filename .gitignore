@@ -1,0 +1,38 @@
+# Rahasia dan konfigurasi lokal
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+frontend/.env.local
+frontend/.env.*.local
+
+# Virtual environment dan cache Python
+.venv/
+backend/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Kunci privat dan media unggahan pengguna
+backend/.push-keys/
+backend/private_media/
+backend/media/
+assets/uploads/
+
+# Dependensi dan hasil build frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+assets/react/
+
+# File sementara dan backup database lokal
+.DS_Store
+Thumbs.db
+*.dump
+*.backup
+*.bak
+.pgpass

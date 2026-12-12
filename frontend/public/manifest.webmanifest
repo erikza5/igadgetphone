@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "iGadget Phone",
+  "short_name": "iGadget",
+  "description": "Rental iPhone terpercaya di Sumenep.",
+  "lang": "id-ID",
+  "start_url": "./?view=home",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#071b3d",
+  "theme_color": "#071b3d",
+  "icons": [
+    {
+      "src": "assets/img/logo-light.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

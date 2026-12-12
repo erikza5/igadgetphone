@@ -1,0 +1,73 @@
+.home-hero-carousel {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  box-shadow: 0 14px 34px rgba(13, 49, 105, .16);
+  isolation: isolate;
+}
+
+.home-hero-track {
+  display: flex;
+  width: 100%;
+  transition: transform 850ms cubic-bezier(.22, .75, .22, 1);
+  will-change: transform;
+}
+
+.home-hero-track > .home-hero-banner {
+  flex: 0 0 100%;
+  min-width: 0;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+}
+
+.home-hero-track > .home-hero-banner:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+.home-hero-dots {
+  position: absolute;
+  z-index: 3;
+  right: 15px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 99px;
+  background: rgba(3, 19, 43, .3);
+  backdrop-filter: blur(8px);
+}
+
+.home-hero-dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, .62);
+  box-shadow: 0 1px 5px rgba(0, 15, 45, .3);
+  cursor: pointer;
+  transition: width 220ms ease, background-color 220ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.home-hero-dot.is-active {
+  width: 20px;
+  background: #43ccff;
+}
+
+.home-hero-dot:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+@media (max-width: 650px) {
+  .home-hero-carousel { border-radius: 15px; }
+  .home-hero-dots { right: 10px; bottom: 9px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-hero-track, .home-hero-dot { transition-duration: .01ms; }
+}
