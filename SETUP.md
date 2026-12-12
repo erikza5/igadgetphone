@@ -1,47 +1,38 @@
-# Menjalankan iGadget Phone tanpa PHP
+# Menjalankan iGadget Phone
 
-Website sekarang memakai React/Vite untuk seluruh halaman dan Django REST API untuk seluruh proses. PHP sudah dikeluarkan dari entry point dan tidak dibutuhkan saat aplikasi berjalan. PostgreSQL menjadi database target.
+Website memakai React/Vite dan backend Node.js/Express. Database aplikasi adalah PostgreSQL Prisma; backend lama Django tidak lagi diperlukan saat runtime.
 
-## Setup otomatis di Windows
+## Setup pertama di Windows
 
-Pastikan Node.js, Python 3.12+, dan PostgreSQL 17+ terpasang. Dari PowerShell di folder proyek, jalankan:
+Pasang Node.js versi 22 atau lebih baru. Buka PowerShell pada folder proyek, lalu jalankan:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\setup.ps1
 ```
 
-Script membuat virtual environment Python, file `.env` lokal dengan secret acak, memasang dependency Django dan React, membangun frontend, membuat role/database PostgreSQL `igadget`, membuat migrasi awal, lalu menerapkannya. Instalasi PostgreSQL unattended memakai password awal superuser `postgres`; ganti password admin PostgreSQL setelah setup lokal selesai. Untuk melewati penyiapan database sementara, gunakan `-SkipDatabase`; migrasi dan Django admin tidak akan dijalankan.
+Setup memasang dependency backend dan frontend, membuat `backend/.env` jika belum ada, lalu membangun frontend. Buka `backend/.env` dan tempel connection string PostgreSQL Prisma sebagai `DATABASE_URL`. Ganti `SESSION_SECRET` dengan string acak rahasia minimal 32 karakter. Jangan bagikan atau commit file `.env`.
 
-Setelah setup selesai, jalankan `.\scripts\start-local.ps1` untuk membuka backend dan Vite di proses latar. Buat akun admin web dengan `backend\.venv\Scripts\python.exe backend\manage.py create_admin` dari terminal proyek bila diperlukan.
+Jalankan kedua server dengan:
 
-Konfigurasi pembayaran dan OTP tetap nonaktif sampai kredensial gateway diisi pada `backend/.env`. Jangan membagikan file `.env`.
+```powershell
+.\scripts\start-local.ps1
+```
 
-## Backend Django
+Frontend tersedia di `http://127.0.0.1:5173`; API Node.js berjalan di `http://127.0.0.1:8000`. Jika server Django lama masih memakai port 8000, hentikan dulu dengan `Ctrl+C`, kemudian jalankan ulang skrip.
 
-1. Siapkan Python yang didukung Django 6.1 dan PostgreSQL.
-2. Dari `backend/`, buat virtual environment, aktifkan, lalu pasang `requirements.txt`.
-3. Salin `.env.example` menjadi `.env`; isi secret Django, PostgreSQL, gateway WhatsApp, dan Midtrans sesuai lingkungan. `MIDTRANS_ENABLED` tetap `false` sampai webhook dan cutover disiapkan.
-4. Jalankan `python manage.py makemigrations accounts catalog bookings`, kemudian `python manage.py migrate`.
-5. Jalankan `python manage.py runserver 127.0.0.1:8000` untuk development. Health check ada di `/api/v2/health/`.
-6. Jika belum mengimpor admin lama, buat admin target dengan `python manage.py create_admin --name "Nama Admin" --username admin --email admin@example.com`; password diminta secara interaktif dan harus minimal 12 karakter.
+## Prisma Compute
 
-Opsional, untuk mengambil data dari database lama MySQL: konfigurasi `LEGACY_MYSQL_*`, lalu jalankan `python manage.py import_legacy_catalog --dry-run`. Cocokkan jumlah record dan media lokal terlebih dahulu, baru jalankan tanpa `--dry-run`. Perintah ini hanya membaca MySQL dan menulis PostgreSQL. Jangan jalankan ulang setelah data target mulai berubah tanpa rekonsiliasi.
+Backend Node lokal ini belum siap deploy hanya dengan menghubungkan GitHub. Prisma Compute memerlukan deklarasi Prisma Composer (`service.ts`, `module.ts`, dan `prisma.config.ts`), port dari `service.port()`, serta konfigurasi dan database yang diberikan melalui dependency/input Composer. Compute menjalankan bundle service dengan Bun. Tambahkan adapter Composer sebelum deploy; connection string `.env` lokal tidak otomatis dipindahkan ke hosting. Lihat [panduan mem-port aplikasi yang sudah ada](https://www.prisma.io/docs/composer/porting-an-app).
 
-## Frontend React
+Frontend hasil build disajikan oleh backend Node melalui root aplikasi. Unggahan media baru disimpan di PostgreSQL agar tidak hilang saat filesystem hosting diganti.
 
-1. Siapkan Node.js dan npm.
-2. Dari `frontend/`, jalankan `npm install`.
-3. Untuk development, salin `.env.example` ke `.env`, lalu jalankan `npm run dev`.
-4. Untuk build statis XAMPP, jalankan `npm run build`. Vite menghasilkan `assets/react/app.js` dan `assets/react/style.css`; web root `index.html` memuat file tersebut.
-5. Buka `http://localhost/Igadget_next/`. Route halaman dipilih melalui query `?view=login`, `register`, `booking`, `bookings`, `qris`, `account`, `whatsapp`, `kyc`, `help`, atau `admin`.
+Kredensial WhatsApp gateway, VAPID, dan Midtrans opsional; atur hanya melalui environment backend. Jangan aktifkan Midtrans produksi sebelum URL webhook HTTPS disiapkan.
 
-## XAMPP / Apache tanpa PHP
+## XAMPP/Apache
 
-Frontend adalah file statis. Untuk meneruskan `/api/v2/` ke Django di port 8000, aktifkan modul Apache `mod_rewrite`, `mod_proxy`, dan `mod_proxy_http`; `.htaccess` sudah menyiapkan proxy untuk lokal. Pastikan `AllowOverride All` aktif pada direktori project. Di hosting produksi, arahkan route `/api/v2/` pada gateway/load balancer ke layanan Django dan set `VITE_API_BASE_URL` di `.env.production` sebelum build.
+XAMPP dapat menyajikan halaman statis. `.htaccess` meneruskan `/api/v2/` ke Node pada port 8000. Aktifkan `mod_rewrite`, `mod_proxy`, dan `mod_proxy_http`, dan pastikan `AllowOverride All` aktif.
 
-Media e-KYC disimpan di `backend/private_media/kyc/` dan dilayani lewat endpoint yang memerlukan sesi admin. Foto unit/profil berada di `assets/uploads/`. Jangan publikasikan direktori media privat.
+## Django lama
 
-## Fitur dan tahap berikutnya
-
-React/Django sudah menangani katalog, akun dan profil, OTP WhatsApp, e-KYC, booking, pembayaran QRIS/Midtrans, dashboard admin booking/katalog/promo/pelanggan/tarif/laporan. Redis opsional dipakai untuk cache dan pembatas OTP. Cassandra, MQTT, object storage/CDN, worker C++, serta gateway/load balancer terkelola masih tahap arsitektur berikutnya. Detailnya ada di [ARCHITECTURE.md](ARCHITECTURE.md).
+Kode Django masih ada di `backend/apps/` dan `backend/config/` sebagai referensi migrasi. Website aktif tidak menggunakannya; jangan jalankan `manage.py` atau proses Python untuk menyalakan API.

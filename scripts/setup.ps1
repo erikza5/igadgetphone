@@ -1,7 +1,4 @@
-param(
-    [switch]$SkipDatabase,
-    [switch]$CreateAdmin
-)
+param([switch]$SkipBuild)
 
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
@@ -10,114 +7,61 @@ $Frontend = Join-Path $ProjectRoot 'frontend'
 $BackendEnv = Join-Path $Backend '.env'
 $FrontendEnv = Join-Path $Frontend '.env'
 
-function Require-Command([string]$Name, [string]$InstallHint) {
-    if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
-        throw "$Name belum tersedia. $InstallHint"
-    }
+$NodeCommand = Get-Command node -ErrorAction SilentlyContinue
+$NpmCommand = Get-Command npm.cmd -ErrorAction SilentlyContinue
+if (-not $NodeCommand -and (Test-Path 'C:\Program Files\nodejs\node.exe')) { $NodeCommand = Get-Item 'C:\Program Files\nodejs\node.exe' }
+if (-not $NpmCommand -and (Test-Path 'C:\Program Files\nodejs\npm.cmd')) { $NpmCommand = Get-Item 'C:\Program Files\nodejs\npm.cmd' }
+if (-not $NodeCommand -or -not $NpmCommand) { throw 'Node.js dan npm belum tersedia. Pasang Node.js LTS versi 22 atau lebih baru.' }
+
+$NodeExe = if ($NodeCommand.Source) { $NodeCommand.Source } else { $NodeCommand.FullName }
+$NpmExe = if ($NpmCommand.Source) { $NpmCommand.Source } else { $NpmCommand.FullName }
+$env:Path = (Split-Path -Parent $NodeExe) + ';' + $env:Path
+$NodeVersion = & $NodeExe --version
+if ($NodeVersion -notmatch '^v(\d+)\.' -or [int]$Matches[1] -lt 22) { throw "Backend memerlukan Node.js 22+. Versi terdeteksi: $NodeVersion" }
+
+if (-not (Test-Path -LiteralPath $BackendEnv)) { Copy-Item -LiteralPath (Join-Path $Backend '.env.example') -Destination $BackendEnv }
+$Text = Get-Content -LiteralPath $BackendEnv -Raw
+$Additions = [Collections.Generic.List[string]]::new()
+if ($Text -notmatch '(?m)^\s*DATABASE_URL\s*=') {
+    $Additions.Add('DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require')
+    Write-Warning 'DATABASE_URL ditambahkan sebagai contoh. Ganti dengan connection string Prisma Anda.'
 }
-
-function New-Secret([int]$Bytes = 32) {
-    $Buffer = New-Object byte[] $Bytes
-    $Generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    $Generator.GetBytes($Buffer)
-    $Generator.Dispose()
-    return [Convert]::ToBase64String($Buffer).TrimEnd('=').Replace('+','A').Replace('/','B')
+if ($Text -notmatch '(?m)^\s*SESSION_SECRET\s*=') {
+    $Bytes = New-Object byte[] 48
+    $Random = [Security.Cryptography.RandomNumberGenerator]::Create()
+    $Random.GetBytes($Bytes)
+    $Random.Dispose()
+    $Secret = [Convert]::ToBase64String($Bytes).TrimEnd('=').Replace('+','A').Replace('/','B')
+    $Additions.Add("SESSION_SECRET=$Secret")
+    Write-Host 'SESSION_SECRET acak ditambahkan ke backend/.env.' -ForegroundColor Green
 }
-
-function Set-EnvValue([string]$Path, [string]$Key, [string]$Value) {
-    $Lines = @(Get-Content -LiteralPath $Path)
-    $Pattern = '^' + [regex]::Escape($Key) + '=' 
-    $Found = $false
-    for ($i = 0; $i -lt $Lines.Count; $i++) {
-        if ($Lines[$i] -match $Pattern) {
-            $Lines[$i] = "$Key=$Value"
-            $Found = $true
-        }
-    }
-    if (-not $Found) { $Lines += "$Key=$Value" }
-    [System.IO.File]::WriteAllLines($Path, [string[]]$Lines, (New-Object System.Text.UTF8Encoding($false)))
+if ($Text -notmatch '(?m)^\s*PORT\s*=') { $Additions.Add('PORT=8000') }
+if ($Text -notmatch '(?m)^\s*NODE_ENV\s*=') { $Additions.Add('NODE_ENV=development') }
+if ($Text -notmatch '(?m)^\s*CORS_ORIGINS\s*=') { $Additions.Add('CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost,http://127.0.0.1') }
+if ($Additions.Count -gt 0) {
+    $Text = $Text.TrimEnd() + [Environment]::NewLine + [Environment]::NewLine + '# Node.js backend' + [Environment]::NewLine + ($Additions -join [Environment]::NewLine) + [Environment]::NewLine
+    [IO.File]::WriteAllText($BackendEnv, $Text, [Text.UTF8Encoding]::new($false))
 }
-
-$PythonExe = (Get-Command 'python' -ErrorAction SilentlyContinue).Source
-if (-not $PythonExe -or $PythonExe -match '\\WindowsApps\\') {
-    $PythonExe = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python3*\python.exe') -ErrorAction SilentlyContinue |
-        Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
-}
-if (-not $PythonExe) { throw 'Python belum tersedia. Pasang Python 3.12 atau lebih baru.' }
-
-$NodeDirectory = 'C:\Program Files\nodejs'
-if (Test-Path (Join-Path $NodeDirectory 'npm.cmd')) {
-    if (($env:Path -split ';') -notcontains $NodeDirectory) { $env:Path = "$NodeDirectory;$env:Path" }
-}
-if (-not (Get-Command 'npm.cmd' -ErrorAction SilentlyContinue)) { throw 'npm belum tersedia. Pasang Node.js LTS.' }
-
-if (-not (Test-Path -LiteralPath $BackendEnv)) {
-    Copy-Item (Join-Path $Backend '.env.example') $BackendEnv
-    Set-EnvValue $BackendEnv 'DJANGO_SECRET_KEY' (New-Secret 48)
-    Set-EnvValue $BackendEnv 'POSTGRES_PASSWORD' (New-Secret 24)
-    Set-EnvValue $BackendEnv 'REDIS_URL' ''
-}
-if (-not (Test-Path -LiteralPath $FrontendEnv)) {
-    Copy-Item (Join-Path $Frontend '.env.example') $FrontendEnv
-}
-
-$VenvPython = Join-Path $Backend '.venv\Scripts\python.exe'
-if (-not (Test-Path -LiteralPath $VenvPython)) {
-    & $PythonExe -m venv (Join-Path $Backend '.venv')
-    if ($LASTEXITCODE -ne 0) { throw 'Gagal membuat virtual environment Python.' }
-}
-& $VenvPython -m pip install -r (Join-Path $Backend 'requirements.txt')
-if ($LASTEXITCODE -ne 0) { throw 'Gagal memasang dependency backend.' }
-
-Push-Location $Frontend
-try {
-    npm.cmd install
-    if ($LASTEXITCODE -ne 0) { throw 'Gagal memasang dependency frontend.' }
-    npm.cmd run build
-    if ($LASTEXITCODE -ne 0) { throw 'Build frontend gagal.' }
-} finally { Pop-Location }
-
-if (-not $SkipDatabase) {
-    $Psql = Get-Command 'psql' -ErrorAction SilentlyContinue
-    if (-not $Psql) {
-        $Psql = Get-ChildItem 'C:\Program Files\PostgreSQL\*\bin\psql.exe' -ErrorAction SilentlyContinue |
-            Sort-Object FullName -Descending | Select-Object -First 1
-    }
-    if (-not $Psql) { throw 'PostgreSQL belum terpasang atau psql.exe tidak ditemukan.' }
-    $PsqlExe = if ($Psql.Source) { $Psql.Source } else { $Psql.FullName }
-
-    # WinGet's unattended EDB installer uses `postgres` as its default superuser password.
-    $env:PGPASSWORD = 'postgres'
-
-    $AppPassword = (Get-Content $BackendEnv | Where-Object { $_ -match '^POSTGRES_PASSWORD=' } | Select-Object -First 1) -replace '^POSTGRES_PASSWORD=', ''
-    $Sql = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'igadget') THEN CREATE ROLE igadget LOGIN PASSWORD '$AppPassword'; ELSE ALTER ROLE igadget WITH LOGIN PASSWORD '$AppPassword'; END IF; END `$`$;"
-    & $PsqlExe -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c $Sql
-    if ($LASTEXITCODE -ne 0) { throw 'Gagal menyiapkan role PostgreSQL.' }
-    $DbExists = & $PsqlExe -h 127.0.0.1 -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='igadget'"
-    if ($LASTEXITCODE -ne 0) { throw 'Gagal memeriksa database PostgreSQL.' }
-    if (@($DbExists) -notcontains '1') {
-        & $PsqlExe -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE igadget OWNER igadget;'
-        if ($LASTEXITCODE -ne 0) { throw 'Gagal membuat database igadget.' }
-    }
-    Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
-}
+if (-not (Test-Path -LiteralPath $FrontendEnv)) { Copy-Item -LiteralPath (Join-Path $Frontend '.env.example') -Destination $FrontendEnv }
 
 Push-Location $Backend
 try {
-    if (-not $SkipDatabase) {
-        & $VenvPython manage.py makemigrations accounts catalog bookings
-        if ($LASTEXITCODE -ne 0) { throw 'Pembuatan migrasi Django gagal.' }
-        & $VenvPython manage.py migrate
-        if ($LASTEXITCODE -ne 0) { throw 'Migrasi Django gagal.' }
-    }
-    if ($CreateAdmin) {
-        & $VenvPython manage.py create_admin
-        if ($LASTEXITCODE -ne 0) { throw 'Pembuatan admin gagal.' }
+    & $NpmExe install
+    if ($LASTEXITCODE -ne 0) { throw 'Gagal memasang dependency backend Node.js.' }
+} finally { Pop-Location }
+
+Push-Location $Frontend
+try {
+    & $NpmExe install
+    if ($LASTEXITCODE -ne 0) { throw 'Gagal memasang dependency frontend.' }
+    if (-not $SkipBuild) {
+        & $NpmExe run build
+        if ($LASTEXITCODE -ne 0) { throw 'Build frontend gagal.' }
     }
 } finally { Pop-Location }
 
-if ($SkipDatabase) {
-    Write-Host 'Dependency dan frontend siap; database/migrasi masih belum disiapkan. Jalankan .\scripts\setup.ps1 setelah PostgreSQL tersedia.' -ForegroundColor Yellow
-} else {
-    Write-Host 'Setup selesai. Jalankan .\scripts\start-local.ps1 untuk memulai Django dan frontend.' -ForegroundColor Green
+$EnvText = Get-Content -LiteralPath $BackendEnv -Raw
+if ($EnvText -match 'DATABASE_URL=postgresql://USER:PASSWORD@') {
+    Write-Warning 'Isi DATABASE_URL di backend/.env dengan connection string Prisma sebelum menjalankan backend.'
 }
+Write-Host 'Setup dependency Node.js selesai. Jalankan .\scripts\start-local.ps1 setelah DATABASE_URL di backend/.env terisi.' -ForegroundColor Green

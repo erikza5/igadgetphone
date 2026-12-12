@@ -1,32 +1,32 @@
-# Django API iGadget Phone
+# iGadget API (Node.js)
 
-Django REST API adalah backend aplikasi web React. Runtime aplikasi menyimpan data di PostgreSQL; konfigurasi MySQL hanya dipakai opsional oleh perintah migrasi satu kali.
+Backend runtime aplikasi adalah Node.js 22+, Express, dan PostgreSQL melalui `pg`. Semua endpoint React tetap berada di `/api/v2/`; data memakai tabel PostgreSQL yang sudah dibuat dan diisi sebelumnya.
 
 ## Menjalankan lokal
 
-1. Siapkan Python yang didukung Django 6.1 dan PostgreSQL.
-2. Buat virtual environment di folder ini dan pasang `requirements.txt`.
-3. Salin `.env.example` ke `.env`, lalu isi `DJANGO_SECRET_KEY` dan kredensial PostgreSQL.
-4. Jalankan `node scripts/setup_vapid.mjs` untuk membuat kunci push privat di `.push-keys/` dan mengisi kunci publik ke `.env`. Ubah `VAPID_SUBJECT` menjadi alamat kontak admin yang valid.
-5. Jalankan `python manage.py migrate`, lalu `python manage.py runserver 127.0.0.1:8000`.
-6. Cek `GET /api/v2/health/`.
-7. Buat admin pertama melalui `python manage.py create_admin --name "Nama Admin" --username admin --email admin@example.com`; password diminta secara interaktif.
+1. Pasang Node.js 22 atau lebih baru.
+2. Jalankan `npm install` di folder ini.
+3. Salin `.env.example` menjadi `.env`. Tempel connection string PostgreSQL Prisma ke `DATABASE_URL`, kemudian ganti `SESSION_SECRET` dengan nilai acak minimal 32 karakter.
+4. Jalankan `npm run dev`. Server API berjalan di port 8000 dan memeriksa koneksi database saat startup.
+5. Dari folder proyek, jalankan `npm run dev` di `frontend/` atau gunakan `scripts/start-local.ps1` untuk membuka API dan frontend.
 
-Push notification dikirim setelah akun mengaktifkannya dari menu lonceng di perangkat tersebut. Untuk menerima notifikasi di HP, situs harus tersedia melalui HTTPS dan pengguna harus mengizinkan notifikasi. iPhone perlu membuka situs sebagai web app dari Layar Utama. `localhost` hanya menjadi secure context pada perangkat yang sama; alamat localhost komputer tidak dapat dipakai HP untuk mengaktifkan push.
+Tabel data pengguna, unit, promo, booking, dan notifikasi tetap memakai skema PostgreSQL yang sudah ada. Node membuat tabel `app_media` untuk foto profil, foto unit, serta dokumen KTP/selfie agar unggahan tidak bergantung pada filesystem sementara hosting.
 
 ## Endpoint
 
-- Auth dan profil: CSRF, login/registrasi, sesi, logout, ubah profil.
-- Verifikasi: OTP WhatsApp dan e-KYC dengan pencocokan wajah di browser; keputusan skor rendah masuk tinjauan admin.
-- Catalog: unit, promo, stok dan harga rental.
-- Booking: opsi wilayah, buat/list, pembatalan, pengembalian, status admin.
-- Admin: CRUD unit/promo, tarif pengiriman, review e-KYC, dan ringkasan laporan.
-- Payment: status QRIS dan webhook Midtrans yang memeriksa signature serta jumlah transaksi.
+Auth/session, CSRF, profil, OTP WhatsApp, e-KYC, notifikasi web-push, katalog, administrasi unit/promo/pengiriman/pelanggan/laporan, booking/pengembalian, dan Midtrans QRIS/webhook tersedia pada route `/api/v2/` yang dipakai frontend.
 
-Login memverifikasi hash bcrypt lama dan menggantinya ke hasher Django setelah berhasil. File e-KYC disimpan di `backend/private_media/kyc/`; gunakan HTTPS dan batasi akses ke folder itu.
+Login menerima hash bcrypt lama dan hash PBKDF2 Django yang sudah tersimpan. Registrasi baru menggunakan bcrypt. Session disimpan pada cookie HTTP-only yang ditandatangani, dan mutasi API memeriksa token CSRF.
 
-## Impor data lama (opsional)
+## Konfigurasi opsional
 
-Isi `LEGACY_MYSQL_HOST`, `LEGACY_MYSQL_PORT`, `LEGACY_MYSQL_USER`, `LEGACY_MYSQL_PASSWORD`, dan `LEGACY_MYSQL_DATABASE`. Jalankan `python manage.py import_legacy_catalog --dry-run`, rekonsiliasi jumlah record, lalu jalankan tanpa flag untuk mengimpor akun, unit, promo, tarif kirim, booking, dan media e-KYC lokal yang ditemukan. Import upsert menurut ID lama, menulis PostgreSQL, serta tidak mengubah database sumber. Jangan mengulang setelah target menerima perubahan tanpa rekonsiliasi.
+- WhatsApp: `WA_GATEWAY_URL`, `WA_GATEWAY_TOKEN`.
+- Web Push: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY_PATH`, `VAPID_SUBJECT`.
+- Midtrans: `MIDTRANS_SERVER_KEY`, `MIDTRANS_IS_PRODUCTION`, dan `MIDTRANS_ENABLED`.
+- CORS: `CORS_ORIGINS` berisi daftar origin frontend dipisahkan koma.
 
-Midtrans nonaktif secara default (`MIDTRANS_ENABLED=false`). Konfigurasikan gateway, server key, HTTPS, dan URL webhook sebelum mengaktifkannya.
+Jangan commit `backend/.env`, private key VAPID, atau data pengguna. Endpoint admin/media KTP dan selfie membutuhkan sesi akun admin.
+
+## Catatan migrasi
+
+Sumber Django lama masih tersimpan sebagai referensi migrasi, tetapi tidak dipakai untuk menjalankan website. Jangan jalankan `manage.py` untuk backend aktif.

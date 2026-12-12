@@ -11,6 +11,8 @@ AddType application/manifest+json .webmanifest
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
+  RewriteRule ^(?:backend|scripts|\.git|\.vscode)(?:/|$) - [F,L,NC]
+  RewriteRule ^assets/uploads/kyc(?:/|$) - [F,L,NC]
   RewriteRule ^api/v2/(.*)$ http://127.0.0.1:8000/api/v2/$1 [P,L]
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d

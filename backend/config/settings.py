@@ -65,8 +65,8 @@ if DATABASE_URL:
             ssl_require=not DEBUG,
         )
     }
-    # Prisma pooled connections use transaction pooling; avoid keeping cursors
-    # open across transactions when this endpoint is selected.
+    # Prisma's pooled endpoint uses transaction pooling; do not keep cursors
+    # open across transactions when that endpoint is selected.
     if "pooled.db.prisma.io" in DATABASE_URL:
         DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 else:

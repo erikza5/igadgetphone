@@ -64,10 +64,9 @@ async function prepareImageUploads(formData) {
   return prepared;
 }
 
-function djangoBase() {
+function apiBase() {
   let base = import.meta.env.VITE_API_BASE_URL || '/api/v2';
-  // Local Preview and XAMPP Apache do not both proxy API requests to Django.
-  // Call Django directly for local preview ports and this project under htdocs.
+  // Local Preview and XAMPP Apache proxy API requests to the Node service.
   const localHost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
   const localApacheProject = window.location.pathname.startsWith('/Igadget_next') && ['', '80'].includes(window.location.port);
   if (base.startsWith('/') && localHost && (window.location.port === '3000' || localApacheProject)) {
@@ -77,12 +76,12 @@ function djangoBase() {
   return base;
 }
 
-export function apiUrl(path) { return `${djangoBase()}${path}`; }
+export function apiUrl(path) { return `${apiBase()}${path}`; }
 
 async function readPayload(response) {
   const contentType = response.headers.get('content-type') || '';
   if (!contentType.toLowerCase().includes('application/json')) {
-    throw new Error(`Server API tidak mengirim JSON (HTTP ${response.status}). Buka website lewat server React lokal atau pastikan rute /api/v2 diarahkan ke Django.`);
+    throw new Error(`Server API tidak mengirim JSON (HTTP ${response.status}). Pastikan backend Node.js berjalan dan rute /api/v2 diarahkan ke sana.`);
   }
   const payload = await response.json();
   if (!response.ok || payload.ok === false) {
@@ -95,16 +94,16 @@ async function readPayload(response) {
 
 async function ensureCsrf() {
   if (!csrfToken) {
-    const response = await fetch(`${djangoBase()}/csrf/`, { credentials: 'include' });
+    const response = await fetch(`${apiBase()}/csrf/`, { credentials: 'include' });
     const payload = await readPayload(response);
     csrfToken = payload.csrfToken || '';
   }
   return csrfToken;
 }
 
-async function djangoRequest(path, options = {}) {
-  const base = djangoBase();
-  if (!base) throw new Error('Django API belum diaktifkan. Salin frontend/.env.example ke frontend/.env lalu jalankan backend Django.');
+async function apiRequest(path, options = {}) {
+  const base = apiBase();
+  if (!base) throw new Error('API belum diaktifkan. Pastikan backend Node.js berjalan.');
   const method = (options.method || 'GET').toUpperCase();
   const headers = { Accept: 'application/json', ...(options.headers || {}) };
   const isForm = options.body instanceof FormData;
@@ -113,7 +112,7 @@ async function djangoRequest(path, options = {}) {
     headers['X-CSRFToken'] = await ensureCsrf();
   }
   const body = isForm ? await prepareImageUploads(options.body) : options.body;
-  const response = await fetch(`${djangoBase()}${path}`, {
+  const response = await fetch(`${apiBase()}${path}`, {
     ...options,
     body,
     method,
@@ -124,7 +123,7 @@ async function djangoRequest(path, options = {}) {
 }
 
 export async function getCatalog(signal) {
-  const endpoint = `${djangoBase()}/catalog/`;
+  const endpoint = `${apiBase()}/catalog/`;
   const response = await fetch(endpoint, {
     headers: { Accept: 'application/json' },
     credentials: 'include',
@@ -135,51 +134,51 @@ export async function getCatalog(signal) {
 }
 
 export const authApi = {
-  login: (identifier, password) => djangoRequest('/auth/login/', { method: 'POST', body: JSON.stringify({ identifier, password }) }),
-  register: (form) => djangoRequest('/auth/register/', { method: 'POST', body: JSON.stringify(form) }),
-  current: () => djangoRequest('/auth/me/'),
-  logout: () => djangoRequest('/auth/logout/', { method: 'POST', body: '{}' }),
-  updateProfile: (form) => djangoRequest('/auth/profile/', { method: 'PATCH', body: form }),
-  sendOtp: (phone) => djangoRequest('/verification/whatsapp/', { method: 'POST', body: JSON.stringify({ action: 'send', phone }) }),
-  verifyOtp: (otp_code) => djangoRequest('/verification/whatsapp/', { method: 'POST', body: JSON.stringify({ action: 'verify', otp_code }) }),
-  submitKyc: (form) => djangoRequest('/verification/kyc/', { method: 'POST', body: form }),
-  kycStatus: () => djangoRequest('/verification/kyc/'),
-  requestKycReview: () => djangoRequest('/verification/kyc/review-request/', { method: 'POST', body: '{}' }),
+  login: (identifier, password) => apiRequest('/auth/login/', { method: 'POST', body: JSON.stringify({ identifier, password }) }),
+  register: (form) => apiRequest('/auth/register/', { method: 'POST', body: JSON.stringify(form) }),
+  current: () => apiRequest('/auth/me/'),
+  logout: () => apiRequest('/auth/logout/', { method: 'POST', body: '{}' }),
+  updateProfile: (form) => apiRequest('/auth/profile/', { method: 'PATCH', body: form }),
+  sendOtp: (phone) => apiRequest('/verification/whatsapp/', { method: 'POST', body: JSON.stringify({ action: 'send', phone }) }),
+  verifyOtp: (otp_code) => apiRequest('/verification/whatsapp/', { method: 'POST', body: JSON.stringify({ action: 'verify', otp_code }) }),
+  submitKyc: (form) => apiRequest('/verification/kyc/', { method: 'POST', body: form }),
+  kycStatus: () => apiRequest('/verification/kyc/'),
+  requestKycReview: () => apiRequest('/verification/kyc/review-request/', { method: 'POST', body: '{}' }),
 };
 
 export const adminApi = {
-  catalog: () => djangoRequest('/admin/catalog/'),
-  saveCatalog: (form) => djangoRequest('/admin/catalog/', { method: 'POST', body: form }),
-  toggleCatalog: (kind, id) => djangoRequest('/admin/catalog/', { method: 'PATCH', body: JSON.stringify({ kind, id }) }),
-  shipping: (rates) => djangoRequest('/admin/shipping-rates/', { method: 'PATCH', body: JSON.stringify({ rates }) }),
-  users: () => djangoRequest('/admin/users/'),
-  updateKyc: (id, status_kyc, catatan_kyc) => djangoRequest(`/admin/users/${id}/kyc/`, { method: 'PATCH', body: JSON.stringify({ status_kyc, catatan_kyc }) }),
-  setUserStatus: (id, account_status) => djangoRequest(`/admin/users/${id}/status/`, { method: 'PATCH', body: JSON.stringify({ account_status }) }),
-  setBookingPayment: (booking, payment_status) => djangoRequest(`/admin/bookings/${booking.id}/status/`, { method: 'PATCH', body: JSON.stringify({ status: booking.status, payment_status }) }),
-  report: () => djangoRequest('/admin/reports/'),
+  catalog: () => apiRequest('/admin/catalog/'),
+  saveCatalog: (form) => apiRequest('/admin/catalog/', { method: 'POST', body: form }),
+  toggleCatalog: (kind, id) => apiRequest('/admin/catalog/', { method: 'PATCH', body: JSON.stringify({ kind, id }) }),
+  shipping: (rates) => apiRequest('/admin/shipping-rates/', { method: 'PATCH', body: JSON.stringify({ rates }) }),
+  users: () => apiRequest('/admin/users/'),
+  updateKyc: (id, status_kyc, catatan_kyc) => apiRequest(`/admin/users/${id}/kyc/`, { method: 'PATCH', body: JSON.stringify({ status_kyc, catatan_kyc }) }),
+  setUserStatus: (id, account_status) => apiRequest(`/admin/users/${id}/status/`, { method: 'PATCH', body: JSON.stringify({ account_status }) }),
+  setBookingPayment: (booking, payment_status) => apiRequest(`/admin/bookings/${booking.id}/status/`, { method: 'PATCH', body: JSON.stringify({ status: booking.status, payment_status }) }),
+  report: () => apiRequest('/admin/reports/'),
 };
 
 export const bookingApi = {
-  options: () => djangoRequest('/booking-options/'),
-  list: () => djangoRequest('/bookings/'),
-  create: (form) => djangoRequest('/bookings/', { method: 'POST', body: JSON.stringify(form) }),
-  cancel: (id) => djangoRequest(`/bookings/${id}/cancel/`, { method: 'POST', body: '{}' }),
-  requestReturn: (id) => djangoRequest(`/bookings/${id}/return-request/`, { method: 'POST', body: '{}' }),
-  adminUpdate: (id, form) => djangoRequest(`/admin/bookings/${id}/status/`, { method: 'PATCH', body: JSON.stringify(form) }),
-  adminConfirmReturn: (id) => djangoRequest(`/admin/bookings/${id}/confirm-return/`, { method: 'POST', body: '{}' }),
+  options: () => apiRequest('/booking-options/'),
+  list: () => apiRequest('/bookings/'),
+  create: (form) => apiRequest('/bookings/', { method: 'POST', body: JSON.stringify(form) }),
+  cancel: (id) => apiRequest(`/bookings/${id}/cancel/`, { method: 'POST', body: '{}' }),
+  requestReturn: (id) => apiRequest(`/bookings/${id}/return-request/`, { method: 'POST', body: '{}' }),
+  adminUpdate: (id, form) => apiRequest(`/admin/bookings/${id}/status/`, { method: 'PATCH', body: JSON.stringify(form) }),
+  adminConfirmReturn: (id) => apiRequest(`/admin/bookings/${id}/confirm-return/`, { method: 'POST', body: '{}' }),
 };
 
 export const paymentApi = {
-  qrisStatus: (code) => djangoRequest(`/payments/qris/status/?code=${encodeURIComponent(code)}`),
+  qrisStatus: (code) => apiRequest(`/payments/qris/status/?code=${encodeURIComponent(code)}`),
 };
 
 export const notificationApi = {
-  list: () => djangoRequest('/notifications/'),
-  markRead: (ids) => djangoRequest('/notifications/', { method: 'POST', body: JSON.stringify({ ids }) }),
-  markAllRead: () => djangoRequest('/notifications/', { method: 'POST', body: JSON.stringify({ all: true }) }),
-  pushConfig: () => djangoRequest('/notifications/push-config/'),
-  savePushSubscription: (subscription) => djangoRequest('/notifications/push-subscription/', { method: 'POST', body: JSON.stringify({ action: 'subscribe', ...subscription }) }),
-  removePushSubscription: (endpoint) => djangoRequest('/notifications/push-subscription/', { method: 'POST', body: JSON.stringify({ action: 'unsubscribe', endpoint }) }),
+  list: () => apiRequest('/notifications/'),
+  markRead: (ids) => apiRequest('/notifications/', { method: 'POST', body: JSON.stringify({ ids }) }),
+  markAllRead: () => apiRequest('/notifications/', { method: 'POST', body: JSON.stringify({ all: true }) }),
+  pushConfig: () => apiRequest('/notifications/push-config/'),
+  savePushSubscription: (subscription) => apiRequest('/notifications/push-subscription/', { method: 'POST', body: JSON.stringify({ action: 'subscribe', ...subscription }) }),
+  removePushSubscription: (endpoint) => apiRequest('/notifications/push-subscription/', { method: 'POST', body: JSON.stringify({ action: 'unsubscribe', endpoint }) }),
 };
 
 export function assetUrl(path) {
