@@ -1,10 +1,46 @@
 let csrfToken = '';
+const apiGetCache = new Map();
+const apiGetInflight = new Map();
+
+function waitForRequest(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(new DOMException('Aborted', 'AbortError'));
+    signal.addEventListener('abort', abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+function invalidateGetCache(path) {
+  for (const key of apiGetCache.keys()) if (key.endsWith(path)) apiGetCache.delete(key);
+}
+
+function cachedGet(path, ttl, signal) {
+  const key = apiBase() + path;
+  const cached = apiGetCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return waitForRequest(Promise.resolve(cached.payload), signal);
+
+  let request = apiGetInflight.get(key);
+  if (!request) {
+    request = fetch(key, { headers: { Accept: 'application/json' }, credentials: 'include' })
+      .then(readPayload)
+      .then((payload) => {
+        apiGetCache.set(key, { payload, expiresAt: Date.now() + ttl });
+        if (apiGetCache.size > 24) apiGetCache.delete(apiGetCache.keys().next().value);
+        return payload;
+      })
+      .finally(() => apiGetInflight.delete(key));
+    apiGetInflight.set(key, request);
+  }
+  return waitForRequest(request, signal);
+}
 
 const imageUploadLimits = {
   profile_photo: 5 * 1024 * 1024,
   ktp_file: 8 * 1024 * 1024,
   selfie_file: 8 * 1024 * 1024,
-  unit_image: 8 * 1024 * 1024,
+  unit_image: 600 * 1024,
 };
 
 async function encodeJpeg(canvas, quality) {
@@ -105,6 +141,10 @@ async function apiRequest(path, options = {}) {
   const base = apiBase();
   if (!base) throw new Error('API belum diaktifkan. Pastikan backend Node.js berjalan.');
   const method = (options.method || 'GET').toUpperCase();
+  if (method === 'GET' && path === '/booking-options/') return cachedGet(path, 5 * 60 * 1000, options.signal);
+  if (method === 'GET' && ['/bookings/', '/verification/kyc/', '/admin/catalog/', '/admin/users/', '/admin/reports/'].some((prefix) => path.startsWith(prefix))) {
+    return cachedGet(path, 8 * 1000, options.signal);
+  }
   const headers = { Accept: 'application/json', ...(options.headers || {}) };
   const isForm = options.body instanceof FormData;
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
@@ -119,17 +159,13 @@ async function apiRequest(path, options = {}) {
     headers,
     credentials: 'include',
   });
-  return readPayload(response);
+  const payload = await readPayload(response);
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) apiGetCache.clear();
+  return payload;
 }
 
 export async function getCatalog(signal) {
-  const endpoint = `${apiBase()}/catalog/`;
-  const response = await fetch(endpoint, {
-    headers: { Accept: 'application/json' },
-    credentials: 'include',
-    signal,
-  });
-  const payload = await readPayload(response);
+  const payload = await cachedGet('/catalog/', 15 * 1000, signal);
   return payload.data;
 }
 
@@ -142,14 +178,16 @@ export const authApi = {
   sendOtp: (phone) => apiRequest('/verification/whatsapp/', { method: 'POST', body: JSON.stringify({ action: 'send', phone }) }),
   verifyOtp: (otp_code) => apiRequest('/verification/whatsapp/', { method: 'POST', body: JSON.stringify({ action: 'verify', otp_code }) }),
   submitKyc: (form) => apiRequest('/verification/kyc/', { method: 'POST', body: form }),
+  saveKycDraft: (form) => apiRequest('/verification/kyc/draft/', { method: 'POST', body: form }),
+  kycMedia: (kind) => fetch(apiUrl(`/verification/kyc/media/${kind}/`), { credentials: 'include', headers: { Accept: 'image/*' } }),
   kycStatus: () => apiRequest('/verification/kyc/'),
   requestKycReview: () => apiRequest('/verification/kyc/review-request/', { method: 'POST', body: '{}' }),
 };
 
 export const adminApi = {
   catalog: () => apiRequest('/admin/catalog/'),
-  saveCatalog: (form) => apiRequest('/admin/catalog/', { method: 'POST', body: form }),
-  toggleCatalog: (kind, id) => apiRequest('/admin/catalog/', { method: 'PATCH', body: JSON.stringify({ kind, id }) }),
+  saveCatalog: async (form) => { const result = await apiRequest('/admin/catalog/', { method: 'POST', body: form }); invalidateGetCache('/catalog/'); return result; },
+  toggleCatalog: async (kind, id) => { const result = await apiRequest('/admin/catalog/', { method: 'PATCH', body: JSON.stringify({ kind, id }) }); invalidateGetCache('/catalog/'); return result; },
   shipping: (rates) => apiRequest('/admin/shipping-rates/', { method: 'PATCH', body: JSON.stringify({ rates }) }),
   users: () => apiRequest('/admin/users/'),
   updateKyc: (id, status_kyc, catatan_kyc) => apiRequest(`/admin/users/${id}/kyc/`, { method: 'PATCH', body: JSON.stringify({ status_kyc, catatan_kyc }) }),
@@ -161,6 +199,7 @@ export const adminApi = {
 export const bookingApi = {
   options: () => apiRequest('/booking-options/'),
   list: () => apiRequest('/bookings/'),
+  validateVoucher: (form) => apiRequest('/vouchers/validate/', { method: 'POST', body: JSON.stringify(form) }),
   create: (form) => apiRequest('/bookings/', { method: 'POST', body: JSON.stringify(form) }),
   cancel: (id) => apiRequest(`/bookings/${id}/cancel/`, { method: 'POST', body: '{}' }),
   requestReturn: (id) => apiRequest(`/bookings/${id}/return-request/`, { method: 'POST', body: '{}' }),

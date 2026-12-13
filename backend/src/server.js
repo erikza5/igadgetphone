@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import multer from 'multer';
 import bcrypt from 'bcryptjs';
 import webpush from 'web-push';
@@ -25,6 +26,7 @@ const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173,http:
   .split(',').map((value) => value.trim()).filter(Boolean);
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.use(compression());
 // A same-origin page does not need CORS. Treat the request as same-origin only
 // when its Origin host and scheme match the actual (proxy-aware) request host.
 app.use((req, res, next) => {
@@ -51,11 +53,13 @@ app.use(cors({
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 app.use('/assets/uploads/kyc', (req, res) => fail(res, 'Media tidak ditemukan.', 404));
-app.use('/assets', express.static(path.join(projectDir, 'assets'), { maxAge: isProduction ? '1d' : 0, fallthrough: true }));
+app.use('/assets', express.static(path.join(projectDir, 'assets'), { maxAge: isProduction ? '1d' : '1h', fallthrough: true }));
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 3 } });
 const csrfNames = ['POST', 'PUT', 'PATCH', 'DELETE'];
 const otpAttempts = new Map();
+const publicUnitMediaCache = new Map();
+let publicUnitMediaWarmPromise = null;
 const pushPublicKey = process.env.VAPID_PUBLIC_KEY || '';
 const pushPrivatePath = process.env.VAPID_PRIVATE_KEY_PATH ? path.resolve(backendDir, process.env.VAPID_PRIVATE_KEY_PATH) : '';
 function readVapidPrivateKey() {
@@ -171,8 +175,64 @@ async function putMedia({ file, ownerId = null, kind, isPrivate = true, maxBytes
 function localDate() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
 function dateOnly(value) { return value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10); }
 function publicUnit(row) { return { id: row.id, slug: row.slug, name: row.name, series: row.series, color: row.color || '', storage: row.storage || '', rate_1h: row.rate_1h, rate_6h: row.rate_6h, rate_12h: row.rate_12h, daily_rate: row.daily_rate, stock_quantity: row.stock_quantity, available_stock: row.available_stock ?? row.stock_quantity, description: row.description || '', image_path: row.image_path || '', is_active: row.is_active }; }
-function publicPromo(row) { return { id: row.id, title: row.title, description: row.description, promo_type: row.promo_type, promo_value: row.promo_value || '', starts_on: row.starts_on, ends_on: row.ends_on, is_active: row.is_active }; }
+function publicPromo(row) { return { id: row.id, title: row.title, description: row.description, promo_type: row.promo_type, promo_value: row.promo_value || '', voucher_code: row.voucher_code || '', min_booking_amount: Number(row.min_booking_amount || 0), max_discount: row.max_discount == null ? null : Number(row.max_discount), usage_limit: row.usage_limit == null ? null : Number(row.usage_limit), usage_count: Number(row.usage_count || 0), per_user_limit: Number(row.per_user_limit ?? 1), eligible_series: row.eligible_series || [], first_booking_only: !!row.first_booking_only, starts_on: row.starts_on, ends_on: row.ends_on, is_active: row.is_active }; }
 function publicBooking(row) { return { ...row, device: row.device_id, user_id: row.user_id, promo_id: row.promo_id, unit_name: row.unit_name, unit_image: row.unit_image }; }
+
+function bookingPackage(value) {
+  const hourly = String(value || '').match(/^(1|6|12|24)_hour$/);
+  const daily = String(value || '').match(/^([1-9]|[12][0-9]|30)_day$/);
+  return hourly ? { durationUnit: 'hour', value: Number(hourly[1]), days: 1 }
+    : daily ? { durationUnit: 'day', value: Number(daily[1]), days: Number(daily[1]) } : null;
+}
+function promoDiscount(promo, amount) {
+  if (promo?.promo_type !== 'discount' || !promo.promo_value) return 0;
+  const value = String(promo.promo_value).trim();
+  let discount = value.endsWith('%')
+    ? Math.round(amount * Math.max(0, Math.min(100, Number.parseFloat(value.slice(0, -1)) || 0)) / 100)
+    : Math.max(0, asInt(value.replace(/\D+/g, '')));
+  if (promo.max_discount != null && Number(promo.max_discount) > 0) discount = Math.min(discount, Number(promo.max_discount));
+  return Math.min(amount, discount);
+}
+function promoBonus(promo) {
+  if (promo?.promo_type !== 'bonus') return null;
+  const match = String(promo.promo_value || '').trim().match(/^(\d+)\s*(jam|hari|hour|day)s?$/i);
+  if (!match) return null;
+  const value = Number(match[1]); const unit = /^(jam|hour)$/i.test(match[2]) ? 'hour' : 'day';
+  return value > 0 && value <= (unit === 'hour' ? 720 : 30) ? { unit, value } : null;
+}
+async function evaluatePromo(client, { promoId, code, userId, unit, amount, deliveryMethod = 'outlet', shippingFee = 0, today = localDate(), lock = false }) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  const { rows } = await client.query(`SELECT * FROM catalog_promotions
+    WHERE is_active=true AND (starts_on IS NULL OR starts_on<=$3) AND (ends_on IS NULL OR ends_on>=$3)
+      AND (($1::bigint IS NOT NULL AND id=$1) OR ($2<>'' AND (upper(voucher_code)=$2 OR (voucher_code='' AND upper(promo_value)=$2) OR upper(title)=$2)))
+    ORDER BY CASE WHEN id=$1 THEN 0 ELSE 1 END LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
+  [promoId ? asInt(promoId) : null, normalizedCode, today]);
+  const promo = rows[0];
+  if (!promo) return { error: 'Kode voucher tidak ditemukan, belum aktif, atau sudah di luar periode.' };
+  if (promo.promo_type === 'special') return { error: 'Promo ini hanya berisi penawaran informasi dan tidak dapat dipakai sebagai voucher booking.' };
+  const bonus = promoBonus(promo);
+  if (promo.promo_type === 'bonus' && !bonus) return { error: 'Format bonus durasi promo belum valid.' };
+  if (promo.promo_type === 'shipping' && (deliveryMethod !== 'delivery' || shippingFee < 1)) return { error: 'Voucher gratis ongkir hanya berlaku untuk metode Antar ke Tempat.' };
+  if (Number(promo.min_booking_amount || 0) > amount) return { error: `Minimal subtotal sewa untuk voucher ini Rp ${Number(promo.min_booking_amount).toLocaleString('id-ID')}.` };
+  const series = Array.isArray(promo.eligible_series) ? promo.eligible_series : [];
+  if (series.length && !series.includes(unit.series)) return { error: `Voucher ini hanya berlaku untuk seri ${series.join(' / ')}.` };
+  const usageFilter = `promo_id=$1 AND status NOT IN ('cancelled','rejected') AND NOT (status='pending' AND payment_method='qris' AND payment_status<>'paid' AND qris_expires_at IS NOT NULL AND qris_expires_at<=now())`;
+  const [{ rows: totalRows }, { rows: customerRows }, { rows: priorRows }] = await Promise.all([
+    client.query(`SELECT count(*)::int AS used FROM booking_bookings WHERE ${usageFilter}`, [promo.id]),
+    client.query(`SELECT count(*)::int AS used FROM booking_bookings WHERE ${usageFilter} AND user_id=$2`, [promo.id, userId]),
+    promo.first_booking_only ? client.query(`SELECT count(*)::int AS total FROM booking_bookings WHERE user_id=$1
+      AND status NOT IN ('cancelled','rejected')
+      AND NOT (status='pending' AND payment_method='qris' AND payment_status<>'paid' AND qris_expires_at IS NOT NULL AND qris_expires_at<=now())`, [userId]) : Promise.resolve({ rows: [{ total: 0 }] }),
+  ]);
+  const used = Number(totalRows[0]?.used || 0); const userUsed = Number(customerRows[0]?.used || 0);
+  if (promo.usage_limit != null && used >= Number(promo.usage_limit)) return { error: 'Kuota voucher sudah habis.' };
+  if (promo.per_user_limit != null && userUsed >= Number(promo.per_user_limit)) return { error: 'Batas penggunaan voucher untuk akun Anda sudah tercapai.' };
+  if (promo.first_booking_only && Number(priorRows[0]?.total || 0) > 0) return { error: 'Voucher ini hanya berlaku untuk booking pertama.' };
+  const shippingDiscount = promo.promo_type === 'shipping'
+    ? Math.min(Number(shippingFee || 0), promo.max_discount != null ? Number(promo.max_discount) : Number(shippingFee || 0))
+    : 0;
+  return { promo, discount: promoDiscount(promo, amount), shipping_discount: shippingDiscount, bonus, usage_count: used };
+}
 
 async function createNotification(customerId, kind, title, message, target = '?view=bookings') {
   if (!customerId) return;
@@ -255,7 +315,10 @@ app.get('/api/v2/catalog/', async (req, res, next) => {
       FROM catalog_devices d LEFT JOIN booking_bookings b ON b.device_id=d.id AND b.returned_at IS NULL AND
       (b.status='approved' OR (b.status='pending' AND (b.payment_method<>'qris' OR b.payment_status='paid' OR b.qris_expires_at>now())))
       WHERE d.is_active=true GROUP BY d.id ORDER BY d.name`);
-    const { rows: promos } = await query(`SELECT * FROM catalog_promotions WHERE is_active=true AND (starts_on IS NULL OR starts_on<=$1) AND (ends_on IS NULL OR ends_on>=$1) ORDER BY created_at DESC`, [today]);
+    const { rows: promos } = await query(`SELECT p.*,
+      (SELECT count(*)::int FROM booking_bookings b WHERE b.promo_id=p.id AND b.status NOT IN ('cancelled','rejected')
+        AND NOT (b.status='pending' AND b.payment_method='qris' AND b.payment_status<>'paid' AND b.qris_expires_at IS NOT NULL AND b.qris_expires_at<=now())) AS usage_count
+      FROM catalog_promotions p WHERE p.is_active=true AND (p.starts_on IS NULL OR p.starts_on<=$1) AND (p.ends_on IS NULL OR p.ends_on>=$1) ORDER BY p.created_at DESC`, [today]);
     return send(res, 200, { ok: true, data: { units: units.map(publicUnit), promos: promos.map(publicPromo) } });
   } catch (error) { return next(error); }
 });
@@ -265,6 +328,28 @@ app.get('/api/v2/booking-options/', async (req, res, next) => {
     const villages = JSON.parse(await fs.readFile(path.join(projectDir, 'assets/data/sumenep-villages.json'), 'utf8'));
     const { rows: rates } = await query('SELECT district,distance_km,shipping_fee FROM booking_shipping_rates WHERE is_active=true ORDER BY distance_km,district');
     return send(res, 200, { ok: true, data: { villages, shipping_rates: rates } });
+  } catch (error) { return next(error); }
+});
+
+app.post('/api/v2/vouchers/validate/', auth, async (req, res, next) => {
+  try {
+    if (req.user.role !== 'customer') return fail(res, 'Voucher booking hanya dapat diperiksa oleh akun pelanggan.', 403);
+    const unitId = asInt(req.body?.unit_id); const unit = (await query('SELECT id,series,is_active,rate_1h,rate_6h,rate_12h,daily_rate FROM catalog_devices WHERE id=$1', [unitId])).rows[0];
+    if (!unit?.is_active) return fail(res, 'Pilih unit aktif terlebih dahulu.');
+    const pkg = bookingPackage(req.body?.duration_package);
+    if (!pkg) return fail(res, 'Pilih paket durasi sewa yang valid.');
+    const amount = pkg.durationUnit === 'hour' ? Number(({ 1: unit.rate_1h, 6: unit.rate_6h, 12: unit.rate_12h, 24: unit.daily_rate })[pkg.value] || 0) : Number(unit.daily_rate || 0) * pkg.value;
+    if (!amount) return fail(res, 'Paket harga unit ini belum tersedia.');
+    const deliveryMethod = req.body?.delivery_method === 'delivery' ? 'delivery' : 'outlet';
+    let shippingFee = 0;
+    if (deliveryMethod === 'delivery') {
+      const rate = (await query('SELECT shipping_fee FROM booking_shipping_rates WHERE district=$1 AND is_active=true', [String(req.body?.district || '').trim()])).rows[0];
+      if (!rate) return fail(res, 'Pilih kecamatan pengantaran sebelum memakai voucher gratis ongkir.');
+      shippingFee = Number(rate.shipping_fee);
+    }
+    const result = await evaluatePromo(pool, { promoId: req.body?.promo_id, code: req.body?.code, userId: req.user.id, unit, amount, deliveryMethod, shippingFee });
+    if (result.error) return fail(res, result.error);
+    return send(res, 200, { ok: true, message: 'Voucher valid untuk booking ini.', data: { promo: publicPromo({ ...result.promo, usage_count: result.usage_count }), discount: result.discount, shipping_discount: result.shipping_discount, bonus: result.bonus, base_amount: amount, shipping_fee: shippingFee } });
   } catch (error) { return next(error); }
 });
 
@@ -359,7 +444,74 @@ app.post('/api/v2/verification/whatsapp/', auth, async (req, res, next) => {
 app.get('/api/v2/verification/kyc/', auth, async (req, res) => {
   const c = req.user;
   if (c.role !== 'customer') return fail(res, 'e-KYC hanya untuk akun pelanggan.', 403);
-  return send(res, 200, { ok: true, data: { nik: c.nik, birth_place: c.birth_place, birth_date: c.birth_date, marital_status: c.marital_status, full_name: c.full_name, phone: c.phone, kecamatan: c.kecamatan, alamat: c.alamat, face_score: c.face_score, liveness_passed: c.liveness_passed, ocr_completed: c.ocr_completed, kyc_consent_at: c.kyc_consent_at, status_kyc: c.status_kyc, catatan_kyc: c.catatan_kyc, has_ktp: !!c.ktp_file, has_selfie: !!c.selfie_file } });
+  const draftStep = c.status_kyc === 'menunggu' || c.status_kyc === 'terverifikasi' ? 'review' : c.selfie_file ? 'review' : c.ocr_completed ? 'selfie' : c.ktp_file ? 'ocr' : 'ktp';
+  return send(res, 200, { ok: true, data: { nik: c.nik, birth_place: c.birth_place, birth_date: c.birth_date, marital_status: c.marital_status, full_name: c.full_name, phone: c.phone, kecamatan: c.kecamatan, alamat: c.alamat, face_score: c.face_score, liveness_passed: c.liveness_passed, ocr_completed: c.ocr_completed, kyc_consent_at: c.kyc_consent_at, status_kyc: c.status_kyc, catatan_kyc: c.catatan_kyc, has_ktp: !!c.ktp_file, has_selfie: !!c.selfie_file, draft_step: draftStep } });
+});
+app.get('/api/v2/verification/kyc/media/:kind/', auth, async (req, res, next) => {
+  try {
+    const column = req.params.kind === 'ktp' ? 'ktp_file' : req.params.kind === 'selfie' ? 'selfie_file' : null;
+    if (!column || req.user.role !== 'customer') return fail(res, 'Foto verifikasi tidak ditemukan.', 404);
+    const key = req.user[column];
+    if (!key) return fail(res, 'Foto verifikasi belum tersimpan.', 404);
+    const { rows } = await query('SELECT mime_type,content FROM app_media WHERE media_key=$1 AND owner_id=$2 AND kind=$3 AND is_private=true', [key, req.user.id, req.params.kind]);
+    if (!rows[0]) return fail(res, 'Foto verifikasi tidak ditemukan.', 404);
+    res.set('Cache-Control', 'private, no-store'); res.set('X-Content-Type-Options', 'nosniff'); res.type(rows[0].mime_type);
+    return res.send(rows[0].content);
+  } catch (error) { return next(error); }
+});
+app.post('/api/v2/verification/kyc/draft/', auth, upload.fields([{ name: 'ktp_file', maxCount: 1 }, { name: 'selfie_file', maxCount: 1 }]), async (req, res, next) => {
+  let uploadedKey = '';
+  try {
+    const c = req.user; const data = req.body || {}; const stage = String(data.stage || '');
+    if (c.role !== 'customer') return fail(res, 'e-KYC hanya untuk akun pelanggan.', 403);
+    if (['terverifikasi', 'menunggu'].includes(c.status_kyc)) return fail(res, 'Pengajuan e-KYC sudah dikirim atau diverifikasi.', 409);
+    const file = stage === 'ktp' ? req.files?.ktp_file?.[0] : stage === 'selfie' ? req.files?.selfie_file?.[0] : null;
+    const nik = String(data.nik ?? c.nik ?? '').replace(/\D+/g, '');
+    const fullName = String(data.full_name ?? c.full_name ?? '').trim();
+    const phone = String(data.phone ?? c.phone ?? '').trim();
+    const birthPlace = String(data.birth_place ?? c.birth_place ?? '').trim();
+    const birthDate = String(data.birth_date ?? c.birth_date ?? '').trim() || null;
+    const maritalStatus = String(data.marital_status ?? c.marital_status ?? '').trim();
+    const district = String(data.kecamatan ?? c.kecamatan ?? '').trim();
+    const address = String(data.alamat ?? c.alamat ?? '').trim();
+    if (birthDate && !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return fail(res, 'Tanggal lahir e-KTP tidak valid.');
+    if (stage === 'ktp') {
+      if (!file) return fail(res, 'Ambil foto e-KTP menggunakan kamera terlebih dahulu.');
+      const saved = await putMedia({ file, ownerId: c.id, kind: 'ktp', isPrivate: true }); uploadedKey = saved.key;
+      await query(`UPDATE accounts_customers SET ktp_file=$1,selfie_file=NULL,nik='',birth_place='',birth_date=NULL,marital_status='',kecamatan='',alamat='',
+        face_score=NULL,liveness_passed=false,ocr_completed=false,kyc_consent_at=NULL,status_kyc='belum',catatan_kyc='' WHERE id=$2`, [saved.key, c.id]);
+      if (c.ktp_file) await query('DELETE FROM app_media WHERE media_key=$1 AND owner_id=$2', [c.ktp_file, c.id]);
+      if (c.selfie_file) await query('DELETE FROM app_media WHERE media_key=$1 AND owner_id=$2', [c.selfie_file, c.id]);
+      return send(res, 200, { ok: true, message: 'Foto e-KTP tersimpan otomatis.', data: { stage: 'ktp', has_ktp: true, ocr_completed: false } });
+    }
+    if (stage === 'ocr') {
+      if (!c.ktp_file) return fail(res, 'Simpan foto e-KTP terlebih dahulu.');
+      const consent = asBool(data.kyc_consent);
+      await query(`UPDATE accounts_customers SET full_name=$1,phone=$2,nik=$3,birth_place=$4,birth_date=$5,marital_status=$6,kecamatan=$7,alamat=$8,
+        ocr_completed=true,kyc_consent_at=CASE WHEN $9 THEN COALESCE(kyc_consent_at,now()) ELSE kyc_consent_at END WHERE id=$10`,
+      [fullName, phone, nik, birthPlace, birthDate, maritalStatus, district, address, consent, c.id]);
+      return send(res, 200, { ok: true, message: 'Hasil OCR dan data yang diperiksa tersimpan otomatis.', data: { stage: 'ocr', has_ktp: true, ocr_completed: true, consent_saved: consent } });
+    }
+    if (stage === 'selfie') {
+      if (c.status_kyc === 'terverifikasi') return fail(res, 'Akun ini sudah terverifikasi.', 409);
+      if (!c.ktp_file || !asBool(c.ocr_completed) || !asBool(data.liveness_passed) || !asBool(c.kyc_consent_at)) return fail(res, 'Selesaikan foto e-KTP, OCR, persetujuan, dan tantangan liveness terlebih dahulu.');
+      if (nik.length !== 16 || !fullName || !phone || !district || !address) return fail(res, 'Lengkapi data e-KTP, kontak, dan alamat terlebih dahulu.');
+      if (!file) return fail(res, 'Selfie kamera belum diterima. Ulangi pengiriman foto.');
+      const saved = await putMedia({ file, ownerId: c.id, kind: 'selfie', isPrivate: true }); uploadedKey = saved.key;
+      const rawScore = String(data.face_score ?? '').trim(); const parsedScore = rawScore === '' ? null : Number(rawScore);
+      const faceScore = Number.isFinite(parsedScore) && parsedScore >= 0 && parsedScore <= 100 ? parsedScore : null;
+      const { rows } = await query(`UPDATE accounts_customers SET selfie_file=$1,face_score=$2,liveness_passed=true,ocr_completed=true,status_kyc='menunggu',catatan_kyc=''
+        WHERE id=$3 RETURNING *`, [saved.key, faceScore, c.id]);
+      if (c.selfie_file) await query('DELETE FROM app_media WHERE media_key=$1 AND owner_id=$2', [c.selfie_file, c.id]);
+      await notifyAdmins('kyc_review', 'Pengajuan e-KYC menunggu', `${fullName} mengirim dokumen e-KYC untuk ditinjau.`, '?view=admin&section=users&users_view=kyc');
+      return send(res, 200, { ok: true, message: 'Foto selfie tersimpan. Pengajuan Anda menunggu pemeriksaan admin dalam waktu kurang dari 1×24 jam.', data: { ...publicCustomer(rows[0]), status_kyc: 'menunggu', has_ktp: true, has_selfie: true } });
+    }
+    return fail(res, 'Tahap penyimpanan e-KYC tidak dikenal.');
+  } catch (error) {
+    if (uploadedKey) await query('DELETE FROM app_media WHERE media_key=$1', [uploadedKey]).catch(() => {});
+    if (error instanceof multer.MulterError || error.message?.startsWith('File ')) return fail(res, error.message);
+    return next(error);
+  }
 });
 app.post('/api/v2/verification/kyc/', auth, upload.fields([{ name: 'ktp_file', maxCount: 1 }, { name: 'selfie_file', maxCount: 1 }]), async (req, res, next) => {
   try {
@@ -371,10 +523,10 @@ app.post('/api/v2/verification/kyc/', auth, upload.fields([{ name: 'ktp_file', m
     const birthPlace = String(data.birth_place || '').trim(); const birthDate = String(data.birth_date || '').trim() || null;
     const maritalStatus = String(data.marital_status || '').trim(); const phone = String(data.phone || '').trim();
     const district = String(data.kecamatan || '').trim(); const address = String(data.alamat || '').trim();
-    const score = Number(data.face_score); const liveness = asBool(data.liveness_passed); const ocr = asBool(data.ocr_completed);
+    const rawScore = String(data.face_score ?? '').trim(); const score = rawScore === '' ? NaN : Number(rawScore); const liveness = asBool(data.liveness_passed); const ocr = asBool(data.ocr_completed);
     if (birthDate && !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return fail(res, 'Tanggal lahir hasil OCR tidak valid. Periksa kembali tanggalnya.');
     if (!asBool(data.kyc_consent)) return fail(res, 'Setujui pemrosesan foto identitas sebelum mengirim pengajuan.');
-    if (!liveness || !ocr || !Number.isFinite(score) || score <= 0 || score > 100) return fail(res, 'Selesaikan OCR, tantangan selfie, dan pencocokan wajah terlebih dahulu.');
+    if (!liveness || !ocr || !Number.isFinite(score) || score < 0 || score > 100) return fail(res, 'Selesaikan OCR, tantangan selfie, dan pemeriksaan awal wajah terlebih dahulu.');
     if (nik.length !== 16 || !fullName || !phone || !district || !address) return fail(res, 'Lengkapi data e-KTP, kontak, alamat, dan pemeriksaan awal foto.');
     const ktpFile = req.files?.ktp_file?.[0]; const selfieFile = req.files?.selfie_file?.[0];
     if (!ktpFile || !selfieFile) return fail(res, 'Ambil foto e-KTP dan selfie langsung melalui kamera.');
@@ -409,7 +561,9 @@ app.get('/api/v2/admin/catalog/', auth, async (req, res, next) => {
     const { rows: units } = await query(`SELECT d.*, GREATEST(d.stock_quantity-count(b.id)::int,0) AS available_stock FROM catalog_devices d LEFT JOIN booking_bookings b
       ON b.device_id=d.id AND b.returned_at IS NULL AND (b.status='approved' OR (b.status='pending' AND (b.payment_method<>'qris' OR b.payment_status='paid' OR b.qris_expires_at>now()))) GROUP BY d.id ORDER BY d.name`);
     const [{ rows: promos }, { rows: rates }] = await Promise.all([
-      query('SELECT * FROM catalog_promotions ORDER BY created_at DESC'),
+      query(`SELECT p.*,(SELECT count(*)::int FROM booking_bookings b WHERE b.promo_id=p.id AND b.status NOT IN ('cancelled','rejected')
+        AND NOT (b.status='pending' AND b.payment_method='qris' AND b.payment_status<>'paid' AND b.qris_expires_at IS NOT NULL AND b.qris_expires_at<=now())) AS usage_count
+        FROM catalog_promotions p ORDER BY p.created_at DESC`),
       query('SELECT id,district,distance_km,shipping_fee,is_active FROM booking_shipping_rates ORDER BY distance_km,district'),
     ]);
     return send(res, 200, { ok: true, data: { units: units.map(publicUnit), promos: promos.map(publicPromo), shipping_rates: rates } });
@@ -442,17 +596,31 @@ app.post('/api/v2/admin/catalog/', auth, upload.single('unit_image'), async (req
     }
     if (kind === 'promo') {
       const title = String(data.title || '').trim(); const description = String(data.description || '').trim(); const type = String(data.promo_type || 'special');
-      if (!title || !description || title.length > 140 || description.length > 3000 || !['discount','bonus','special'].includes(type)) return fail(res, 'Data promo tidak valid.');
+      if (!title || !description || title.length > 140 || description.length > 3000 || !['discount','bonus','shipping','special'].includes(type)) return fail(res, 'Data promo tidak valid.');
       const starts = data.starts_on || null; const ends = data.ends_on || null;
       if (starts && ends && ends < starts) return fail(res, 'Tanggal berakhir promo harus setelah tanggal mulai.');
+      const voucherCode = String(data.voucher_code || '').trim().toUpperCase();
+      if (voucherCode && !/^[A-Z0-9_-]{3,40}$/.test(voucherCode)) return fail(res, 'Kode voucher harus 3-40 karakter: huruf, angka, tanda hubung, atau garis bawah.');
+      const minAmount = asInt(data.min_booking_amount); const maxDiscount = data.max_discount === '' || data.max_discount == null ? null : asInt(data.max_discount, -1);
+      const usageLimit = data.usage_limit === '' || data.usage_limit == null ? null : asInt(data.usage_limit, -1);
+      const perUserLimit = data.per_user_limit === '' || data.per_user_limit == null ? 1 : asInt(data.per_user_limit, -1);
+      const eligibleSeries = String(data.eligible_series || '').split(',').map((value) => value.trim()).filter((value) => ['Basic','Pro'].includes(value));
+      if (minAmount < 0 || (maxDiscount != null && maxDiscount < 1) || (usageLimit != null && usageLimit < 1) || perUserLimit < 1 || perUserLimit > 100) return fail(res, 'Batas transaksi dan penggunaan voucher tidak valid.');
+      const discountValue = String(data.promo_value || '').trim();
+      if (type === 'discount' && (!/^(?:\d+(?:\.\d+)?%|\d+)$/.test(discountValue) || (discountValue.endsWith('%') && (Number.parseFloat(discountValue) <= 0 || Number.parseFloat(discountValue) > 100)) || (!discountValue.endsWith('%') && asInt(discountValue) < 1))) return fail(res, 'Isi diskon dengan persentase 1-100% atau nominal rupiah.');
+      if (type === 'bonus' && !promoBonus({ promo_type: 'bonus', promo_value: discountValue })) return fail(res, 'Isi bonus durasi seperti 1 Jam atau 1 Hari (maksimal 30 hari).');
+      if (type === 'special' && voucherCode) return fail(res, 'Promo khusus bersifat informasi. Pilih tipe diskon, gratis ongkir, atau bonus untuk membuat kode voucher.');
       let row;
-      if (data.id) ({ rows: [row] } = await query(`UPDATE catalog_promotions SET title=$1,description=$2,promo_type=$3,promo_value=$4,starts_on=$5,ends_on=$6 WHERE id=$7 RETURNING *`, [title, description, type, String(data.promo_value || '').trim().slice(0,80), starts, ends, asInt(data.id)]));
-      else ({ rows: [row] } = await query(`INSERT INTO catalog_promotions(title,description,promo_type,promo_value,starts_on,ends_on,is_active,created_at) VALUES($1,$2,$3,$4,$5,$6,true,now()) RETURNING *`, [title, description, type, String(data.promo_value || '').trim().slice(0,80), starts, ends]));
+      const values = [title, description, type, String(data.promo_value || '').trim().slice(0,80), voucherCode, starts, ends, minAmount, maxDiscount, usageLimit, perUserLimit, eligibleSeries, asBool(data.first_booking_only)];
+      if (data.id) ({ rows: [row] } = await query(`UPDATE catalog_promotions SET title=$1,description=$2,promo_type=$3,promo_value=$4,voucher_code=$5,starts_on=$6,ends_on=$7,
+        min_booking_amount=$8,max_discount=$9,usage_limit=$10,per_user_limit=$11,eligible_series=$12,first_booking_only=$13 WHERE id=$14 RETURNING *`, [...values, asInt(data.id)]));
+      else ({ rows: [row] } = await query(`INSERT INTO catalog_promotions(title,description,promo_type,promo_value,voucher_code,starts_on,ends_on,min_booking_amount,max_discount,usage_limit,per_user_limit,eligible_series,first_booking_only,is_active,created_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true,now()) RETURNING *`, values));
       if (!row) return fail(res, 'Promo tidak ditemukan.', 404);
       return send(res, 200, { ok: true, data: publicPromo(row) });
     }
     return fail(res, 'Jenis data admin tidak dikenal.');
-  } catch (error) { if (error instanceof multer.MulterError || error.message?.startsWith('File ')) return fail(res, error.message); return next(error); }
+  } catch (error) { if (error.code === '23505') return fail(res, 'Kode voucher sudah digunakan. Pilih kode lain.', 409); if (error instanceof multer.MulterError || error.message?.startsWith('File ')) return fail(res, error.message); return next(error); }
 });
 app.patch('/api/v2/admin/catalog/', auth, async (req, res, next) => {
   try {
@@ -519,9 +687,29 @@ app.patch('/api/v2/admin/users/:userId/status/', auth, async (req, res, next) =>
   } catch (error) { return next(error); }
 });
 
+async function warmPublicUnitMediaCache() {
+  if (!publicUnitMediaWarmPromise) {
+    publicUnitMediaWarmPromise = query(`SELECT m.media_key,m.mime_type,m.content
+      FROM app_media m JOIN catalog_devices d ON d.image_path='/api/v2/media/' || m.media_key
+      WHERE m.is_private=false AND d.is_active=true`)
+      .then(({ rows }) => {
+        for (const row of rows) publicUnitMediaCache.set(row.media_key, { mime_type: row.mime_type, content: row.content });
+        console.log(`Warmed ${rows.length} public unit image(s) into memory.`);
+      })
+      .catch((error) => { publicUnitMediaWarmPromise = null; throw error; });
+  }
+  return publicUnitMediaWarmPromise;
+}
+
 app.get('/api/v2/media/:key/', async (req, res, next) => {
   try {
-    const { rows } = await query('SELECT * FROM app_media WHERE media_key=$1', [req.params.key]); const media = rows[0];
+    if (!publicUnitMediaCache.has(req.params.key) && publicUnitMediaWarmPromise) await publicUnitMediaWarmPromise.catch(() => {});
+    let media = publicUnitMediaCache.get(req.params.key);
+    if (!media) {
+      const { rows } = await query('SELECT media_key,mime_type,content,is_private,kind FROM app_media WHERE media_key=$1', [req.params.key]);
+      media = rows[0];
+      if (media && !media.is_private && String(media.kind).startsWith('unit_')) publicUnitMediaCache.set(req.params.key, { mime_type: media.mime_type, content: media.content });
+    }
     if (!media) return fail(res, 'Media tidak ditemukan.', 404);
     if (media.is_private) {
       const session = cookieMap(req).igadget_session || ''; const parts = session.split('.');
@@ -531,7 +719,7 @@ app.get('/api/v2/media/:key/', async (req, res, next) => {
       const { rows: accounts } = await query('SELECT role FROM accounts_customers WHERE id=$1', [id]);
       if (accounts[0]?.role !== 'admin') return fail(res, 'Media tidak ditemukan.', 404);
     }
-    res.set('Cache-Control', 'private, no-store'); res.set('X-Content-Type-Options', 'nosniff'); res.type(media.mime_type);
+    res.set('Cache-Control', media.is_private ? 'private, no-store' : 'public, max-age=31536000, immutable'); res.set('X-Content-Type-Options', 'nosniff'); res.type(media.mime_type);
     return res.send(media.content);
   } catch (error) { return next(error); }
 });
@@ -620,6 +808,7 @@ app.post('/api/v2/bookings/', auth, async (req, res, next) => {
     if (deliveryMethod === 'outlet') deliveryAddress = '';
     const paymentMethod = ['qris','cod'].includes(data.payment_method) ? data.payment_method : 'cod';
     const result = await withTransaction(async (client) => {
+      await client.query('SELECT id FROM accounts_customers WHERE id=$1 FOR UPDATE', [c.id]);
       const exists = await client.query(`SELECT id FROM booking_bookings WHERE user_id=$1 AND returned_at IS NULL AND
         (status='approved' OR (status='pending' AND (payment_method<>'qris' OR payment_status='paid' OR qris_expires_at>now()))) LIMIT 1`, [c.id]);
       if (exists.rowCount) return fail(res, 'Selesaikan booking yang sedang menunggu atau pengembalian unit sebelum membuat booking baru.');
@@ -629,25 +818,22 @@ app.post('/api/v2/bookings/', auth, async (req, res, next) => {
       const baseTotal = durationUnit === 'hour' ? (rates[value] || 0) : Number(unit.daily_rate) * value;
       if (Number(unit.daily_rate) < 1 && Number(unit.rate_1h) < 1) return fail(res, 'Unit belum tersedia untuk booking online.');
       if (baseTotal < 1) return fail(res, 'Paket durasi yang dipilih belum tersedia untuk unit ini.');
-      const today = localDate(); let promo = null;
-      if (data.promo_id) promo = (await client.query('SELECT * FROM catalog_promotions WHERE id=$1 AND is_active=true AND (starts_on IS NULL OR starts_on<=$2) AND (ends_on IS NULL OR ends_on>=$2)', [asInt(data.promo_id), today])).rows[0] || null;
-      else if (data.voucher_code) promo = (await client.query('SELECT * FROM catalog_promotions WHERE is_active=true AND (starts_on IS NULL OR starts_on<=$1) AND (ends_on IS NULL OR ends_on>=$1) AND (promo_value=$2 OR title=$2) LIMIT 1', [today, String(data.voucher_code).trim()])).rows[0] || null;
-      let discount = 0;
-      if (promo?.promo_type === 'discount' && promo.promo_value) {
-        const promoValue = String(promo.promo_value).trim();
-        if (promoValue.endsWith('%')) { const percentage = Math.min(100, Math.max(0, Number.parseFloat(promoValue.slice(0,-1)) || 0)); discount = Math.min(baseTotal, Math.floor(baseTotal * percentage / 100 + 0.5)); }
-        else discount = Math.min(baseTotal, Math.max(0, asInt(promoValue.replace(/\D+/g,''))));
-      }
       let shipping = 0;
       if (deliveryMethod === 'delivery') {
         const rate = (await client.query('SELECT shipping_fee FROM booking_shipping_rates WHERE district=$1 AND is_active=true', [district])).rows[0];
         if (!rate) return fail(res, 'Pengantaran ke kecamatan tersebut belum tersedia.');
         shipping = Number(rate.shipping_fee);
       }
+      let promo = null; let discount = 0; let shippingDiscount = 0; let bonus = null;
+      if (data.promo_id || String(data.voucher_code || '').trim()) {
+        const validation = await evaluatePromo(client, { promoId: data.promo_id, code: data.voucher_code, userId: c.id, unit, amount: baseTotal, deliveryMethod, shippingFee: shipping, lock: true });
+        if (validation.error) return fail(res, validation.error);
+        promo = validation.promo; discount = validation.discount; shippingDiscount = validation.shipping_discount; bonus = validation.bonus;
+      }
       const reserved = await client.query(`SELECT count(*)::int AS total FROM booking_bookings WHERE device_id=$1 AND returned_at IS NULL AND
         (status='approved' OR (status='pending' AND (payment_method<>'qris' OR payment_status='paid' OR qris_expires_at>now())))`, [unit.id]);
       if (reserved.rows[0].total >= Number(unit.stock_quantity)) return fail(res, 'Stok unit sedang habis. Silakan pilih unit lain atau coba lagi nanti.');
-      const total = Math.max(0, baseTotal - discount) + shipping;
+      const total = Math.max(0, baseTotal - discount) + Math.max(0, shipping - shippingDiscount);
       const bookingCode = `IGD-${localDate().replaceAll('-','').slice(2)}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
       let paymentStatus = 'unpaid'; let qr = {}; let qrError = '';
       if (paymentMethod === 'qris' && total > 0) {
@@ -655,9 +841,9 @@ app.post('/api/v2/bookings/', auth, async (req, res, next) => {
         catch (error) { qrError = error.message; }
       }
       const expiry = qr.expiry_time ? new Date(qr.expiry_time) : (qr.qr_url || qr.qr_string ? new Date(Date.now() + 15 * 60_000) : null);
-      const values = [bookingCode,c.id,unit.id,c.full_name,c.phone||'',district,village,startDate,startTime,days,durationUnit,value,total,deliveryMethod,shipping,deliveryAddress,promo?.id||null,promo?(promo.promo_value||promo.title):'',discount,paymentMethod,paymentStatus,qr.order_id||'',qr.transaction_id||'',qr.qr_url||'',qr.qr_string||'',expiry,notes];
-      const { rows } = await client.query(`INSERT INTO booking_bookings(booking_code,user_id,device_id,renter_name,renter_phone,district,village,start_date,start_time,duration_days,duration_unit,duration_value,estimated_total,delivery_method,shipping_fee,delivery_address,promo_id,promo_code,discount_amount,payment_method,payment_status,midtrans_order_id,midtrans_transaction_id,qris_qr_url,qris_qr_string,qris_expires_at,notes,status,created_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,'pending',now()) RETURNING id`, values);
+      const values = [bookingCode,c.id,unit.id,c.full_name,c.phone||'',district,village,startDate,startTime,days,durationUnit,value,bonus?.unit||'',bonus?.value||0,total,deliveryMethod,shipping,deliveryAddress,promo?.id||null,promo?(promo.voucher_code||promo.promo_value||promo.title):'',discount+shippingDiscount,paymentMethod,paymentStatus,qr.order_id||'',qr.transaction_id||'',qr.qr_url||'',qr.qr_string||'',expiry,notes];
+      const { rows } = await client.query(`INSERT INTO booking_bookings(booking_code,user_id,device_id,renter_name,renter_phone,district,village,start_date,start_time,duration_days,duration_unit,duration_value,bonus_duration_unit,bonus_duration_value,estimated_total,delivery_method,shipping_fee,delivery_address,promo_id,promo_code,discount_amount,payment_method,payment_status,midtrans_order_id,midtrans_transaction_id,qris_qr_url,qris_qr_string,qris_expires_at,notes,status,created_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,'pending',now()) RETURNING id`, values);
       const booking = await getBooking(rows[0].id, client);
       let message = 'Booking berhasil dibuat.';
       if (paymentMethod === 'qris') message = `Booking ${bookingCode} dibuat.${qr.qr_url || qr.qr_string ? ' QRIS siap dipindai.' : ` QRIS belum terbentuk: ${qrError}`}`;
@@ -721,7 +907,9 @@ app.patch('/api/v2/admin/bookings/:id/status/', auth, async (req, res, next) => 
     if (status === 'approved' && (!prior.approved_at || !prior.due_at)) {
       const startAt = new Date(`${dateOnly(prior.start_date)}T${prior.start_time || '09:00'}+07:00`);
       const begins = startAt < new Date() ? new Date() : startAt;
-      const ends = new Date(begins.getTime() + (prior.duration_unit === 'hour' ? Number(prior.duration_value) * 3600_000 : Number(prior.duration_value) * 86400_000));
+      const baseDuration = prior.duration_unit === 'hour' ? Number(prior.duration_value) * 3600_000 : Number(prior.duration_value) * 86400_000;
+      const bonusDuration = prior.bonus_duration_unit === 'hour' ? Number(prior.bonus_duration_value || 0) * 3600_000 : Number(prior.bonus_duration_value || 0) * 86400_000;
+      const ends = new Date(begins.getTime() + baseDuration + bonusDuration);
       setClause += ',approved_at=COALESCE(approved_at,now()),rental_started_at=COALESCE(rental_started_at,$4),due_at=COALESCE(due_at,$5)'; fields.push(begins, ends);
     }
     if (status === 'completed') setClause += ',returned_at=COALESCE(returned_at,now())';
@@ -867,6 +1055,7 @@ async function migrateLegacyUploads() {
 
 await initializeStorage();
 await migrateLegacyUploads();
+await warmPublicUnitMediaCache();
 const server = app.listen(port, '0.0.0.0', () => console.log(`iGadget Node API listening on 0.0.0.0:${port}`));
 async function shutdown() { server.close(); await pool.end(); process.exit(0); }
 process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);

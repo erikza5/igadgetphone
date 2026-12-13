@@ -153,31 +153,39 @@ function Brand() {
   return <a className="ig-brand" href={routeHref('home')} aria-label="Beranda iGadget Phone"><span className="ig-brand-logo"><img className="ig-logo-light" src={logoLight} alt="" /><img className="ig-logo-dark" src={logoDark} alt="" /></span><span className="ig-wordmark">iGadget<span>Phone</span></span></a>;
 }
 
-const AdminSessionContext = createContext(false);
+const AdminSessionContext = createContext({ isAdmin: false, customer: null, setCustomer: () => {} });
 
 function AdminSessionProvider({ children }) {
   const [isAdmin, setIsAdmin] = useState(() => {
     try { return sessionStorage.getItem('igadget_admin_nav') === '1'; } catch { return false; }
   });
+  const [customer, setCustomer] = useState(null);
   useEffect(() => {
     let active = true;
     authApi.current().then(({ data }) => {
       if (!active) return;
+      setCustomer(data || null);
       const admin = data?.role === 'admin';
       setIsAdmin(admin);
       try { if (admin) sessionStorage.setItem('igadget_admin_nav', '1'); else sessionStorage.removeItem('igadget_admin_nav'); } catch {}
     }).catch(() => {
       if (!active) return;
+      setCustomer(null);
       setIsAdmin(false);
       try { sessionStorage.removeItem('igadget_admin_nav'); } catch {}
     });
     return () => { active = false; };
   }, []);
-  return <AdminSessionContext.Provider value={isAdmin}>{children}</AdminSessionContext.Provider>;
+  const session = useMemo(() => ({ isAdmin, customer, setCustomer }), [isAdmin, customer]);
+  return <AdminSessionContext.Provider value={session}>{children}</AdminSessionContext.Provider>;
 }
 
-function SiteShell({ children, view = 'home', isAdmin = false }) {
-  const sessionIsAdmin = useContext(AdminSessionContext);
+function SiteChrome({ view = 'home', isAdmin = false, visible = true }) {
+  const session = useContext(AdminSessionContext);
+  const sessionIsAdmin = session.isAdmin;
+  const customer = session.customer;
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  useEffect(() => { setAvatarFailed(false); }, [customer?.profile_photo]);
   // The legacy PHP navbar was selected from the signed-in role, so keep the
   // admin destinations visible while an administrator moves between pages.
   const adminView = isAdmin || sessionIsAdmin;
@@ -186,11 +194,11 @@ function SiteShell({ children, view = 'home', isAdmin = false }) {
     ? (view === 'admin' ? adminSection : ({ booking: 'bookings', bookings: 'bookings', units: 'units', promos: 'promos' }[view] || ''))
     : view === 'booking' || view === 'bookings' ? 'booking' : view === 'account' || view === 'login' || view === 'register' ? 'account' : view === 'home' ? 'home' : view;
   const adminNav = [['overview','Ringkasan','fa-grip-vertical'],['bookings','Booking','fa-calendar-check'],['units','Unit','fa-mobile-screen-button'],['promos','Promo','fa-ticket'],['areas','Wilayah','fa-map-location-dot'],['analysis','Analisis','fa-chart-line'],['users','Pengguna','fa-users']];
-  return <>
+  return <div className="site-chrome" style={visible ? undefined : { display: 'none' }}>
     <header className="site-header ig-header">
-      <div className="header-inner ig-header-inner"><Brand /><div className="ig-header-actions"><NotificationCenter isAdmin={adminView}/><a className="ig-avatar-link" href={routeHref('account')} aria-label="Buka akun"><span className="ig-story-ring"><span className="ig-avatar-inner"><i className="fa-regular fa-user" aria-hidden="true" /></span></span></a></div></div>
+      <div className="header-inner ig-header-inner"><Brand /><div className="ig-header-actions"><NotificationCenter isAdmin={adminView}/><a className="ig-avatar-link" href={routeHref('account')} aria-label={customer?.full_name ? 'Buka akun ' + customer.full_name : 'Buka akun'}><span className="ig-story-ring"><span className={'ig-avatar-inner ' + (customer?.profile_photo && !avatarFailed ? 'has-photo' : '')}>{customer?.profile_photo && !avatarFailed ? <img src={assetUrl(customer.profile_photo)} alt="" onError={() => setAvatarFailed(true)} /> : <i className="fa-regular fa-user" aria-hidden="true" />}</span></span></a></div></div>
     </header>
-    {children}
+    <div className="ig-header-spacer" aria-hidden="true" />
     {adminView ? <nav className="bottom-nav has-admin" aria-label="Navigasi admin">
       {adminNav.map(([section, label, icon]) => <a key={section} className={`bottom-nav-item ${active === section ? 'is-active' : ''}`} href={routeHref('admin', { section })} aria-current={active === section ? 'page' : undefined}><i className={`fa-solid ${icon}`} /><span>{label}</span></a>)}
     </nav> : <nav className="bottom-nav" aria-label="Navigasi utama">
@@ -200,8 +208,10 @@ function SiteShell({ children, view = 'home', isAdmin = false }) {
       <a className={`bottom-nav-item ${active === 'promos' ? 'is-active' : ''}`} href={routeHref('promos')}><i className="fa-solid fa-ticket" /><span>Promo</span></a>
       <a className={`bottom-nav-item ${active === 'account' ? 'is-active' : ''}`} href={routeHref('account')}><i className="fa-regular fa-user" /><span>Akun</span></a>
     </nav>}
-  </>;
+  </div>;
 }
+
+function SiteShell({ children }) { return children; }
 
 function NotificationCenter({ isAdmin }) {
   const [items, setItems] = useState([]);
@@ -309,7 +319,12 @@ function NotificationCenter({ isAdmin }) {
       try { await notificationApi.markRead([item.id]); } catch { }
     }
     setOpen(false); setToast(null);
-    window.location.href = new URL(item.target_url || (isAdmin ? '?view=admin&section=bookings' : '?view=bookings'), document.baseURI).href;
+    const destination = new URL(item.target_url || (isAdmin ? '?view=admin&section=bookings' : '?view=bookings'), document.baseURI);
+    if (destination.origin === window.location.origin) {
+      window.history.pushState({}, '', destination.href);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    } else window.location.href = destination.href;
   }
   const timeLabel = (value) => {
     const date = new Date(value);
@@ -358,7 +373,7 @@ function HomePage() {
     if (!image || !heroFrames.length) return undefined;
     let rafId = 0;
     const renderFrame = () => {
-      const maxScroll = Math.max(200, Math.min(document.documentElement.scrollHeight - window.innerHeight, 360));
+      const maxScroll = Math.max(480, Math.min(document.documentElement.scrollHeight - window.innerHeight, 900));
       const progress = Math.min(1, Math.max(0, window.scrollY / maxScroll));
       const index = Math.round(progress * (heroFrames.length - 1));
       if (image.src !== new URL(heroFrames[index], window.location.href).href) image.src = heroFrames[index];
@@ -366,7 +381,13 @@ function HomePage() {
     };
     const onScroll = () => { if (!rafId) rafId = window.requestAnimationFrame(renderFrame); };
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => { window.removeEventListener('scroll', onScroll); if (rafId) window.cancelAnimationFrame(rafId); };
+    document.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    renderFrame();
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      document.removeEventListener('scroll', onScroll, true);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
   return <SiteShell view="home"><main className="page-shell app-page">
@@ -395,8 +416,8 @@ function HomePage() {
       {status === 'loading' && <LoadingState label="Memuat unit favorit" compact />}
       {status === 'error' && <div className="empty-inline">Katalog belum dapat dimuat. Coba muat ulang halaman.</div>}
       {status === 'ready' && !catalog.units.length && <div className="empty-inline">Belum ada unit dengan stok tersedia.</div>}
-      {status === 'ready' && catalog.units.length > 0 && <div className="unit-grid">{catalog.units.slice(0, 3).map((unit) => <article className="unit-card catalog-unit" key={unit.id}>
-        <div className={`unit-visual ${unit.series === 'Pro' ? 'phone-purple' : ''} ${unit.image_path ? 'has-photo' : ''}`}>{unit.image_path ? <img className="unit-photo" src={assetUrl(unit.image_path)} alt={`Foto ${unit.name}`} loading="lazy" /> : <div className="no-unit-photo"><i className="fa-regular fa-image" /><span>Foto belum diunggah</span></div>}<span className="unit-tag">{unit.series || 'iPhone'}</span></div>
+      {status === 'ready' && catalog.units.length > 0 && <div className="unit-grid">{catalog.units.slice(0, 3).map((unit, index) => <article className="unit-card catalog-unit" key={unit.id}>
+        <div className={`unit-visual ${unit.series === 'Pro' ? 'phone-purple' : ''} ${unit.image_path ? 'has-photo' : ''}`}>{unit.image_path ? <img className="unit-photo" src={assetUrl(unit.image_path)} alt={`Foto ${unit.name}`} loading={index < 2 ? 'eager' : 'lazy'} fetchPriority={index === 0 ? 'high' : 'auto'} decoding="async" /> : <div className="no-unit-photo"><i className="fa-regular fa-image" /><span>Foto belum diunggah</span></div>}<span className="unit-tag">{unit.series || 'iPhone'}</span></div>
         <div className="unit-details"><div><h3>{unit.name}</h3><p>{[unit.color, unit.storage].filter(Boolean).join(' · ')}</p></div>{Number(unit.available_stock) < 1 && <span className="unit-stock-empty">Stok habis</span>}</div>
         <div className="unit-price"><div className="unit-price-main"><strong>{unit.rate_1h ? rupiah(unit.rate_1h) : rupiah(unit.daily_rate)}</strong><span>/ {unit.rate_1h ? 'jam' : '24 jam'}</span></div></div>
         {Number(unit.available_stock) < 1 ? <span className="button button-light-blue unit-cta" aria-disabled="true">Stok habis</span> : <a className="button button-primary unit-cta" href={routeHref('booking', { unit: unit.id })}>Pilih unit <i className="fa-solid fa-arrow-right" /></a>}
@@ -451,14 +472,14 @@ function CatalogPage() {
       <button className="button button-primary" type="submit">Cari</button>
     </form>
     {error && <p className="form-error" role="alert">{error}</p>}
-    {status === 'loading' ? <LoadingState label="Memuat katalog unit" /> : units.length ? <div className="unit-grid unit-grid-full">{units.map((unit) => {
+    {status === 'loading' ? <LoadingState label="Memuat katalog unit" /> : units.length ? <div className="unit-grid unit-grid-full">{units.map((unit, index) => {
       const rate1h = Number(unit.rate_1h || 0);
       const dailyRate = Number(unit.daily_rate || 0);
       const available = Number(unit.available_stock || 0);
       const canBook = rate1h > 0 || dailyRate > 0;
       return <article className="unit-card catalog-unit" key={unit.id}>
         <div className={`unit-visual ${unit.series === 'Pro' ? 'phone-purple' : ''} ${unit.image_path ? 'has-photo' : ''}`}>
-          {unit.image_path ? <img className="unit-photo" src={assetUrl(unit.image_path)} alt={`Foto ${unit.name}`} loading="lazy" /> : <div className="no-unit-photo"><i className="fa-regular fa-image" /><span>Foto belum diunggah</span></div>}
+          {unit.image_path ? <img className="unit-photo" src={assetUrl(unit.image_path)} alt={`Foto ${unit.name}`} loading={index < 3 ? 'eager' : 'lazy'} fetchPriority={index === 0 ? 'high' : 'auto'} decoding="async" /> : <div className="no-unit-photo"><i className="fa-regular fa-image" /><span>Foto belum diunggah</span></div>}
           <span className="unit-tag">{unit.series || 'iPhone'}</span>
         </div>
         <div className="unit-details"><div><h3>{unit.name}</h3><p>{[unit.color, unit.storage].filter(Boolean).join(' \u00b7 ')}</p></div>{available < 1 && <span className="unit-stock-empty">Stok habis</span>}</div>
@@ -473,6 +494,7 @@ function CatalogPage() {
 
 function PromosPage() {
   const [promos, setPromos] = useState([]);
+  const [promoFilter, setPromoFilter] = useState('all');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   useEffect(() => {
@@ -486,7 +508,42 @@ function PromosPage() {
     const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);
     return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
   };
-  return <SiteShell view="promos"><main className="page-shell app-page"><section className="page-heading"><p className="eyebrow">SPECIAL OFFERS</p><h1>Promo iGadget Phone</h1><p className="welcome-copy">Penawaran aktif dan ketentuannya.</p></section>{error && <p className="form-error" role="alert">{error}</p>}{loading ? <LoadingState label="Memuat promo" variant="list" /> : promos.length ? <div className="promo-list">{promos.map((promo) => <article className="promo-card" key={promo.id}><span className="promo-icon"><i className="fa-solid fa-gift" /></span><div><span className="pill">{{ discount: 'Diskon', bonus: 'Bonus durasi', special: 'Penawaran khusus' }[promo.promo_type] || 'Promo'}{promo.promo_value ? ` · ${promo.promo_value}` : ''}</span><h2>{promo.title}</h2><p>{promo.description}</p><small>{promoDate(promo.starts_on, 'Mulai sekarang')} — {promoDate(promo.ends_on, 'selama tersedia')}</small></div></article>)}</div> : !error && <div className="empty-state"><i className="fa-solid fa-ticket" /><h2>Belum ada promo aktif</h2><p>Promo terbaru akan tampil di halaman ini.</p></div>}</main></SiteShell>;
+  const visiblePromos = promos.filter((promo) => promoFilter === 'all' || promo.promo_type === promoFilter);
+  return <SiteShell view="promos">
+    <main className="page-shell app-page">
+      <section className="page-heading">
+        <p className="eyebrow">PENAWARAN SPESIAL</p>
+        <h1>Promo iGadget Phone</h1>
+        <p className="welcome-copy">Pilih promo yang cocok untuk booking iPhone Anda.</p>
+      </section>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {!loading && promos.length > 0 && <nav className="voucher-tabs" aria-label="Kategori voucher">
+        {[["all", "Semua"], ["shipping", "Gratis ongkir"], ["discount", "Diskon"], ["bonus", "Bonus durasi"], ["special", "Spesial"]].map(([value, label]) => <button type="button" key={value} className={promoFilter === value ? 'is-active' : ''} aria-pressed={promoFilter === value} onClick={() => setPromoFilter(value)}>{label}</button>)}
+      </nav>}
+      {loading ? <LoadingState label="Memuat promo" variant="list" /> : visiblePromos.length ? <div className="promo-list">
+        {visiblePromos.map((promo) => {
+          const remaining = promo.usage_limit == null ? null : Math.max(0, Number(promo.usage_limit) - Number(promo.usage_count || 0));
+          const discountIsPercent = String(promo.promo_value || '').trim().endsWith('%');
+          const discountAmount = Number.parseFloat(String(promo.promo_value || '').replace(/[^\d.]/g, '')) || 0;
+          const valueLabel = promo.promo_type === 'shipping' ? 'Gratis Ongkir' : promo.promo_type === 'discount' ? (discountIsPercent ? `${discountAmount}%` : new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(discountAmount)) : promo.promo_type === 'bonus' ? promo.promo_value : 'Spesial';
+          const valuePrefix = promo.promo_type === 'discount' && !discountIsPercent ? 'Rp' : '';
+          const terms = [
+            Number(promo.min_booking_amount || 0) > 0 ? `Min. sewa Rp ${new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(promo.min_booking_amount))}` : 'Tanpa min. sewa',
+            remaining != null ? (remaining ? `Sisa ${remaining} voucher` : 'Kuota habis') : 'Kuota tersedia',
+            promo.first_booking_only && 'Pelanggan baru',
+            promo.eligible_series?.length > 0 && `Seri ${promo.eligible_series.join('/')}`,
+          ].filter(Boolean);
+          return <article className="promo-card" key={promo.id}>
+            <div className={`voucher-ticket voucher-${promo.promo_type}`}>
+              <div className="voucher-ticket-value"><small>{promo.promo_type === 'shipping' ? 'Voucher' : promo.promo_type === 'bonus' ? 'Bonus' : promo.promo_type === 'discount' ? 'Diskon' : 'Promo'}</small><span className="voucher-value-prefix">{valuePrefix}</span><strong>{valueLabel}</strong>{promo.max_discount && discountIsPercent && <small className="voucher-value-cap">s.d. Rp {new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(promo.max_discount))}</small>}</div>
+              <div className="voucher-ticket-info"><b>{promo.title}</b><p>{promo.description}</p>{promo.voucher_code && <code>{promo.voucher_code}</code>}<div className="voucher-ticket-terms">{terms.slice(0, 2).map((term) => <span key={term}>{term}</span>)}</div><small>Berlaku {promoDate(promo.ends_on, 'selama tersedia')}</small></div>
+              {['shipping', 'discount', 'bonus'].includes(promo.promo_type) ? <a className="voucher-use-button" href={routeHref('booking', { promo_id: promo.id })}>Pakai</a> : <span className="voucher-use-button is-info">Info</span>}
+            </div>
+          </article>;
+        })}
+      </div> : !error && <div className="empty-state"><i className="fa-solid fa-ticket" /><h2>{promos.length ? 'Tidak ada voucher di kategori ini' : 'Belum ada promo aktif'}</h2><p>{promos.length ? 'Pilih kategori lain untuk melihat promo.' : 'Promo baru akan muncul di sini.'}</p></div>}
+    </main>
+  </SiteShell>;
 }
 
 function AuthPage() {
@@ -508,6 +565,7 @@ function AuthPage() {
   const pointerHandled = useRef(false);
   const closeResetTimer = useRef(null);
   const closeResetGeneration = useRef(0);
+  const closeAnimation = useRef(null);
   const panelRef = useRef(null);
   const [closingHeight, setClosingHeight] = useState(null);
   const [error, setError] = useState('');
@@ -648,6 +706,10 @@ function AuthPage() {
     closeResetGeneration.current += 1;
     if (closeResetTimer.current) window.clearTimeout(closeResetTimer.current);
     closeResetTimer.current = null;
+    const wasAnimating = Boolean(closeAnimation.current);
+    closeAnimation.current?.cancel();
+    closeAnimation.current = null;
+    if (wasAnimating) panelRef.current?.style.removeProperty('translate');
   }
   function finishCloseReset() {
     clearCloseReset();
@@ -665,18 +727,56 @@ function AuthPage() {
     const currentHeight = Math.max(222, Math.round(panelRef.current?.getBoundingClientRect().height || 222));
     clearCloseReset();
     const generation = closeResetGeneration.current;
+    const panel = panelRef.current;
     panelDragStart.current = null;
     dragStart.current = null;
     pointerHandled.current = false;
     setDragging(false);
     setDragOffset(0);
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const useCompositorAnimation = panel?.animate && window.matchMedia('(max-width: 700px)').matches && !reduceMotion && currentHeight > 222;
+    if (useCompositorAnimation) {
+      // Preserve any drag displacement while React clears the drag styles, then
+      // animate only the compositor-backed translate property (no layout work).
+      let startY = 0;
+      try { startY = new DOMMatrix(getComputedStyle(panel).transform).m42; } catch {}
+      panel.style.translate = `0px ${startY}px`;
+      const distance = currentHeight - 222;
+      const finish = () => {
+        if (generation !== closeResetGeneration.current) return;
+        closeAnimation.current = null;
+        panel.style.height = '222px';
+        panel.style.translate = 'none';
+        panel.scrollTop = 0;
+        setView('intro');
+        setError('');
+        setShowPassword(false);
+        setForm(emptyForm);
+        setExpanded(false);
+        setMaximized(false);
+        setClosingHeight(null);
+      };
+      closeAnimation.current = panel.animate([
+        { translate: `0px ${startY}px`, offset: 0 },
+        { translate: `0px ${distance + 7}px`, offset: 0.78 },
+        { translate: `0px ${Math.max(0, distance - 2)}px`, offset: 0.92 },
+        { translate: `0px ${distance}px`, offset: 1 },
+      ], { duration: 500, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'forwards' });
+      closeAnimation.current.onfinish = () => {
+        const animation = closeAnimation.current;
+        finish();
+        animation?.cancel();
+      };
+      closeAnimation.current.oncancel = () => {};
+      return;
+    }
     setView('intro');
     setError('');
     setShowPassword(false);
     setForm(emptyForm);
     setExpanded(false);
     setMaximized(false);
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (reduceMotion) {
       setClosingHeight(null);
       return;
     }
@@ -774,8 +874,10 @@ function BookingPage() {
   const calendarRef = useRef(null);
   const [unitId, setUnitId] = useState(new URLSearchParams(window.location.search).get('unit') || '');
   const [voucherMessage, setVoucherMessage] = useState('');
-  const [form, setForm] = useState({ district: '', village: '', start_date: new Date().toLocaleDateString('en-CA'), start_time: '09:00', duration_package: '1_hour', delivery_method: 'outlet', delivery_address: '', promo_id: '', voucher_code: '', payment_method: 'cod', notes: '' });
-  const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value, ...(key === 'district' ? { village: '' } : {}) }));
+  const [voucherBusy, setVoucherBusy] = useState(false);
+  const [appliedVoucher, setAppliedVoucher] = useState(null);
+  const [form, setForm] = useState({ district: '', village: '', start_date: new Date().toLocaleDateString('en-CA'), start_time: '09:00', duration_package: '1_hour', delivery_method: 'outlet', delivery_address: '', promo_id: new URLSearchParams(window.location.search).get('promo_id') || '', voucher_code: '', payment_method: 'cod', notes: '' });
+  const set = (key) => (event) => { if (['promo_id','duration_package','district'].includes(key)) { setAppliedVoucher(null); setVoucherMessage('Terapkan kembali voucher setelah mengubah pilihan.'); } setForm((current) => ({ ...current, [key]: event.target.value, ...(key === 'district' ? { village: '' } : {}) })); };
 
   useEffect(() => {
     Promise.all([getCatalog(), bookingApi.options(), authApi.current().catch(() => null)])
@@ -817,20 +919,20 @@ function BookingPage() {
       ? Number(({ 1: selectedUnit.rate_1h, 6: selectedUnit.rate_6h, 12: selectedUnit.rate_12h, 24: selectedUnit.daily_rate })[amount] || 0)
       : Number(selectedUnit.daily_rate || 0) * amount;
     const promo = catalog.promos.find((item) => String(item.id) === String(form.promo_id));
-    let discount = 0;
-    if (promo?.promo_type === 'discount' && promo.promo_value) {
-      const value = String(promo.promo_value).trim();
-      discount = value.endsWith('%') ? Math.round(unitPrice * Math.min(100, Number(value.slice(0, -1)) || 0) / 100) : Math.min(unitPrice, Number(value.replace(/\\D/g, '')) || 0);
-    }
+    const voucherMatches = appliedVoucher && String(appliedVoucher.promo?.id) === String(promo?.id) && String(appliedVoucher.unit_id) === String(unitId) && appliedVoucher.duration_package === form.duration_package && appliedVoucher.delivery_method === form.delivery_method && appliedVoucher.district === form.district;
+    const discount = voucherMatches ? Number(appliedVoucher.discount || 0) : 0;
+    const shippingDiscount = voucherMatches ? Number(appliedVoucher.shipping_discount || 0) : 0;
+    const bonus = voucherMatches ? appliedVoucher.bonus : null;
     const shipping = form.delivery_method === 'delivery' ? Number(options.shipping_rates?.find((rate) => rate.district === form.district)?.shipping_fee || 0) : 0;
-    return { unitPrice, discount, shipping, total: Math.max(0, unitPrice - discount) + shipping };
-  }, [selectedUnit, form.duration_package, form.promo_id, form.delivery_method, form.district, catalog.promos, options.shipping_rates]);
+    return { unitPrice, discount, shippingDiscount, bonus, shipping, total: Math.max(0, unitPrice - discount) + Math.max(0, shipping - shippingDiscount) };
+  }, [selectedUnit, form.duration_package, form.promo_id, form.delivery_method, form.district, catalog.promos, options.shipping_rates, appliedVoucher]);
   async function submit(event) {
     event.preventDefault();
     if (!unitId || !form.district || !form.village || !form.start_date || (form.delivery_method === 'delivery' && !form.delivery_address.trim())) {
       setError('Lengkapi unit, tanggal, kecamatan, desa, dan alamat pengantaran sebelum membuat booking.');
       return;
     }
+    if (form.promo_id && (!appliedVoucher || String(appliedVoucher.promo?.id) !== String(form.promo_id) || String(appliedVoucher.unit_id) !== String(unitId) || appliedVoucher.duration_package !== form.duration_package || appliedVoucher.delivery_method !== form.delivery_method || appliedVoucher.district !== form.district)) { setError('Terapkan ulang voucher setelah mengubah unit, durasi, kecamatan, atau metode pengantaran.'); return; }
     setBusy(true); setError('');
     try {
       const result = await bookingApi.create({ ...form, unit_id: Number(unitId), promo_id: form.promo_id ? Number(form.promo_id) : '' });
@@ -848,16 +950,22 @@ function BookingPage() {
   </div></main></SiteShell>;
 
   const timeOptions = Array.from({ length: 48 }, (_, index) => `${String(Math.floor(index / 2)).padStart(2, '0')}:${index % 2 ? '30' : '00'}`);
-  const setDelivery = (method) => setForm((current) => ({ ...current, delivery_method: method }));
-  const applyVoucher = () => {
-    const code = form.voucher_code.trim().toLowerCase();
-    const promo = catalog.promos.find((item) => String(item.promo_value || '').trim().toLowerCase() === code || item.title.toLowerCase().includes(code));
-    if (!code) { setForm((current) => ({ ...current, promo_id: '' })); setVoucherMessage(''); return; }
-    if (!promo) { setVoucherMessage('Kode voucher tidak ditemukan atau tidak aktif.'); return; }
-    setForm((current) => ({ ...current, promo_id: String(promo.id) }));
-    setVoucherMessage('Voucher berhasil diterapkan!');
+  const setDelivery = (method) => { setAppliedVoucher(null); if (form.promo_id) setVoucherMessage('Metode pengantaran berubah. Terapkan kembali voucher.'); setForm((current) => ({ ...current, delivery_method: method })); };
+  const changeUnit = (value) => { setUnitId(value); setAppliedVoucher(null); if (form.promo_id) setVoucherMessage('Unit berubah. Terapkan kembali voucher.'); };
+  const applyVoucher = async () => {
+    const code = form.voucher_code.trim();
+    const selected = catalog.promos.find((item) => String(item.id) === String(form.promo_id));
+    if (!code && !selected) { setForm((current) => ({ ...current, promo_id: '' })); setAppliedVoucher(null); setVoucherMessage(''); return; }
+    setVoucherBusy(true); setVoucherMessage('Memeriksa syarat voucher...');
+    try {
+      const result = await bookingApi.validateVoucher({ code: code || selected?.voucher_code || selected?.promo_value || selected?.title, promo_id: selected?.id || '', unit_id: Number(unitId), duration_package: form.duration_package, delivery_method: form.delivery_method, district: form.district });
+      setForm((current) => ({ ...current, promo_id: String(result.data.promo.id) })); setAppliedVoucher({ ...result.data, unit_id: Number(unitId), duration_package: form.duration_package, delivery_method: form.delivery_method, district: form.district });
+      setVoucherMessage(`${result.message}${result.data.shipping_discount ? ' Gratis ongkir diterapkan.' : result.data.discount ? ` Potongan ${rupiah(result.data.discount)}.` : result.data.bonus ? ` Bonus durasi ${result.data.bonus.value} ${result.data.bonus.unit === 'hour' ? 'jam' : 'hari'}.` : ' Promo tercatat pada booking.'}`);
+    } catch (reason) { setAppliedVoucher(null); setVoucherMessage(reason.message); }
+    finally { setVoucherBusy(false); }
   };
   const selectedPromo = catalog.promos.find((item) => String(item.id) === String(form.promo_id));
+  const voucherPromos = catalog.promos.filter((item) => ['discount', 'bonus', 'shipping'].includes(item.promo_type));
   const eligibleUnits = catalog.units.filter((unit) => Number(unit.available_stock) > 0 && (Number(unit.rate_1h) > 0 || Number(unit.daily_rate) > 0));
   const rateFor = (pkg) => {
     if (!selectedUnit) return 0;
@@ -892,11 +1000,11 @@ function BookingPage() {
 
     <section className="form-card co-section-card"><div className="co-card-title"><span><i className="fa-regular fa-calendar-days" /> Jadwal &amp; Durasi Sewa</span></div><div className="form-grid"><label>Tanggal mulai<span className="co-date-control" ref={calendarRef}><input type="hidden" name="start_date" value={form.start_date} /><input type="text" value={dateLabel} placeholder="Pilih tanggal" readOnly required aria-haspopup="dialog" aria-expanded={calendarOpen} aria-controls="bookingCalendar" onClick={() => setCalendarOpen((open) => !open)} /><i className="fa-regular fa-calendar co-date-icon" aria-hidden="true" />{calendarOpen && <span className="co-calendar-panel" id="bookingCalendar" role="dialog" aria-label="Pilih tanggal booking"><span className="co-calendar-header"><button type="button" aria-label="Bulan sebelumnya" disabled={visibleMonth.getFullYear() === today.getFullYear() && visibleMonth.getMonth() <= today.getMonth()} onClick={() => setVisibleMonth((month) => new Date(month.getFullYear(), month.getMonth() - 1, 1))}><i className="fa-solid fa-chevron-left" /></button><b>{monthLabel}</b><button type="button" aria-label="Bulan berikutnya" onClick={() => setVisibleMonth((month) => new Date(month.getFullYear(), month.getMonth() + 1, 1))}><i className="fa-solid fa-chevron-right" /></button></span><span className="co-calendar-weekdays">{['Sen','Sel','Rab','Kam','Jum','Sab','Min'].map((day) => <span key={day}>{day}</span>)}</span><span className="co-calendar-days">{Array.from({ length: firstWeekday }, (_, index) => <span key={`blank-${index}`} />)}{Array.from({ length: daysInMonth }, (_, index) => { const day = index + 1; const date = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), day); const iso = dateIso(day); const isToday = date.getTime() === today.getTime(); return <button type="button" key={iso} disabled={date < today} className={`co-calendar-day ${isToday ? 'is-today' : ''} ${form.start_date === iso ? 'is-selected' : ''}`} onClick={() => { setForm((current) => ({ ...current, start_date: iso })); setCalendarOpen(false); }}>{day}</button>; })}</span></span>}</span></label><label>Jam mulai<CustomSelect required ariaLabel="Jam mulai" value={form.start_time} onChange={set('start_time')}>{timeOptions.map((time) => <option key={time} value={time}>{time}</option>)}</CustomSelect></label><label className="form-span" style={{ marginBottom: 0 }}>Paket / Durasi sewa<CustomSelect required ariaLabel="Paket atau durasi sewa" value={form.duration_package} onChange={set('duration_package')}><optgroup label="Sewa Per Jam"><option value="1_hour">1 Jam</option><option value="6_hour">6 Jam</option><option value="12_hour">12 Jam</option><option value="24_hour">24 Jam (1 Hari)</option></optgroup><optgroup label="Sewa Harian">{Array.from({ length: 29 }, (_, index) => <option key={index + 2} value={`${index + 2}_day`}>{index + 2} Hari</option>)}</optgroup></CustomSelect></label></div></section>
 
-    <details className="form-card co-voucher-dropdown"><summary className="co-voucher-summary"><span className="co-voucher-summary-left"><i className="fa-solid fa-ticket" /><span><b>Voucher &amp; Promo</b><small>{selectedPromo ? `${selectedPromo.title}${price?.discount ? ` (-${rupiah(price.discount)})` : ''}` : 'Klik untuk pilih atau masukkan kode voucher'}</small></span></span><i className="fa-solid fa-chevron-down account-settings-chevron" /></summary><div className="co-voucher-content"><div className="form-grid"><label className="form-span">Pilih Voucher Tersedia<select value={form.promo_id} onChange={set('promo_id')}><option value="">Tidak menggunakan voucher</option>{catalog.promos.map((promo) => <option key={promo.id} value={promo.id}>{promo.title}{promo.promo_value ? ` (${promo.promo_value})` : ''}</option>)}</select></label><label className="form-span" style={{ marginBottom: 0 }}>Atau masukkan kode voucher<div style={{ display: 'flex', gap: 8 }}><input value={form.voucher_code} onChange={set('voucher_code')} maxLength="80" placeholder="Contoh: 10% atau BONUS1JAM" /><button type="button" className="small-button primary-small" style={{ minHeight: 42, padding: '0 14px' }} onClick={applyVoucher}>Pakai</button></div><small style={{ marginTop: 4, display: 'block', color: 'var(--muted)' }}>{voucherMessage}</small></label></div></div></details>
+    <details className="form-card co-voucher-dropdown" open={Boolean(form.promo_id)}><summary className="co-voucher-summary"><span className="co-voucher-summary-left"><i className="fa-solid fa-ticket" /><span><b>Voucher &amp; Promo</b><small>{selectedPromo ? `${selectedPromo.title}${price?.discount ? ` (-${rupiah(price.discount)})` : ''}` : 'Pilih promo atau masukkan kode voucher'}</small></span></span><i className="fa-solid fa-chevron-down account-settings-chevron" /></summary><div className="co-voucher-content"><div className="form-grid"><label className="form-span">Pilih promo tersedia<select value={form.promo_id} onChange={(event) => {setAppliedVoucher(null);setVoucherMessage('');setForm((current) => ({ ...current, promo_id: event.target.value, voucher_code: '' }));}}><option value="">Tidak menggunakan voucher</option>{voucherPromos.map((promo) => <option key={promo.id} value={promo.id}>{promo.title}{promo.voucher_code ? ` · ${promo.voucher_code}` : ''}{promo.promo_value ? ` (${promo.promo_value})` : ''}</option>)}</select></label><label className="form-span" style={{ marginBottom: 0 }}>Atau masukkan kode voucher<div style={{ display: 'flex', gap: 8 }}><input value={form.voucher_code} onChange={(event) => {setAppliedVoucher(null);setVoucherMessage('');setForm((current) => ({ ...current, voucher_code: event.target.value.toUpperCase(), promo_id: '' }));}} maxLength="40" placeholder="Contoh: HEMAT20" /><button type="button" className="small-button primary-small" style={{ minHeight: 42, padding: '0 14px' }} disabled={voucherBusy || !unitId} onClick={applyVoucher}>{voucherBusy ? 'Cek...' : 'Pakai'}</button></div><small style={{ marginTop: 4, display: 'block', color: appliedVoucher ? 'var(--success, #168353)' : 'var(--muted)' }}>{voucherMessage}</small>{selectedPromo && <small style={{ marginTop: 6, display: 'block', color: 'var(--muted)' }}>Minimal Rp {Number(selectedPromo.min_booking_amount || 0).toLocaleString('id-ID')} · {selectedPromo.per_user_limit} kali per akun{selectedPromo.eligible_series?.length ? ` · Seri ${selectedPromo.eligible_series.join('/')}` : ' · Semua seri'}{selectedPromo.first_booking_only ? ' · Booking pertama' : ''}</small>}</label></div></div></details>
 
       <section className="form-card co-section-card"><div className="co-card-title"><span><i className="fa-solid fa-wallet" /> Metode Pembayaran</span></div><div className="payment-methods-grid"><label className="payment-option-card"><input type="radio" name="payment_method" value="qris" checked={form.payment_method === 'qris'} onChange={set('payment_method')} /><span className="payment-option-body"><span className="payment-option-icon qris"><i className="fa-solid fa-qrcode" /></span><span><b>QRIS</b><small>QRIS Dinamis Midtrans · Otomatis terverifikasi</small></span></span></label><label className="payment-option-card"><input type="radio" name="payment_method" value="cod" checked={form.payment_method === 'cod'} onChange={set('payment_method')} /><span className="payment-option-body"><span className="payment-option-icon cod"><i className="fa-solid fa-hand-holding-dollar" /></span><span><b>COD (Bayar di Tempat)</b><small>Bayar tunai saat serah terima unit</small></span></span></label></div></section>
 
-    <section className="form-card co-summary-card"><div className="co-summary-rows"><div><span>Subtotal Sewa (<span>{durationLabel}</span>)</span><b>{rupiah(price?.unitPrice || 0)}</b></div><div><span>Pengiriman (<span>{form.delivery_method === 'delivery' ? 'Antar ke Tempat' : 'Ambil di Outlet'}</span>)</span><b>{price?.shipping ? rupiah(price.shipping) : 'Gratis'}</b></div>{(price?.discount || 0) > 0 && <div style={{ color: '#177c4e' }}><span>Potongan Voucher</span><b style={{ color: '#177c4e' }}>- {rupiah(price.discount)}</b></div>}<div><span>Metode Pembayaran</span><b>{form.payment_method === 'qris' ? 'QRIS' : 'COD'}</b></div><div className="co-summary-total"><span>Total Pembayaran</span><strong>{rupiah(price?.total || 0)}</strong></div></div>{error && <p className="form-error" role="alert">{error}</p>}<button className="button button-primary co-submit-btn" type="submit" id="coSubmitBtn" disabled={busy || !unitId || !eligibleUnits.length || !price?.unitPrice}>{busy ? 'Mengirim booking...' : 'Buat Booking Sekarang'} <i className="fa-solid fa-arrow-right" /></button></section>
+    <section className="form-card co-summary-card"><div className="co-summary-rows"><div><span>Subtotal Sewa (<span>{durationLabel}</span>)</span><b>{rupiah(price?.unitPrice || 0)}</b></div><div><span>Pengiriman (<span>{form.delivery_method === 'delivery' ? 'Antar ke Tempat' : 'Ambil di Outlet'}</span>)</span><b>{price?.shipping ? rupiah(Math.max(0, price.shipping - (price.shippingDiscount || 0))) : 'Gratis'}</b></div>{(price?.discount || 0) > 0 && <div style={{ color: '#177c4e' }}><span>Potongan Voucher</span><b style={{ color: '#177c4e' }}>- {rupiah(price.discount)}</b></div>}{price?.bonus && <div style={{ color: '#177c4e' }}><span>Bonus durasi voucher</span><b style={{ color: '#177c4e' }}>+ {price.bonus.value} {price.bonus.unit === 'hour' ? 'jam' : 'hari'}</b></div>}<div><span>Metode Pembayaran</span><b>{form.payment_method === 'qris' ? 'QRIS' : 'COD'}</b></div><div className="co-summary-total"><span>Total Pembayaran</span><strong>{rupiah(price?.total || 0)}</strong></div></div>{error && <p className="form-error" role="alert">{error}</p>}<button className="button button-primary co-submit-btn" type="submit" id="coSubmitBtn" disabled={busy || !unitId || !eligibleUnits.length || !price?.unitPrice}>{busy ? 'Mengirim booking...' : 'Buat Booking Sekarang'} <i className="fa-solid fa-arrow-right" /></button></section>
   </form></main></SiteShell>;
 }
 
@@ -912,7 +1020,7 @@ function CurrentBookingCard({ booking, onRefresh }) {
     finally { setBusy(false); }
   }
   async function cancelBooking() { if (await confirm({ title: 'Batalkan booking?', message: 'Booking ini akan dibatalkan. QRIS yang masih aktif juga akan dibatalkan.', confirmLabel: 'Batalkan booking', tone: 'danger' })) perform(bookingApi.cancel); }
-  return <section className={`booking-current-card form-card ${isApproved ? 'is-rental-active' : 'is-rental-pending'}`}><div className="co-card-title"><span><i className={`fa-solid ${isApproved ? 'fa-mobile-screen-button' : 'fa-clipboard-check'}`} /> {isApproved ? 'Rental aktif' : 'Status booking'}</span><span className={`status-pill ${isApproved ? 'status-approved' : 'status-pending'}`}>{isApproved ? (booking.return_requested_at ? 'Menunggu konfirmasi kembali' : 'Disetujui admin') : (waitingQris ? 'Menunggu pembayaran' : 'Menunggu persetujuan')}</span></div><div className={`booking-flow-message ${booking.return_requested_at ? 'return-requested' : ''}`}><span className="booking-flow-icon"><i className={`fa-solid ${isApproved ? 'fa-circle-check' : waitingQris ? 'fa-qrcode' : 'fa-clock'}`} /></span><div><h2>{isApproved ? (booking.return_requested_at ? 'Menunggu konfirmasi pengembalian' : 'Booking disetujui — unit siap disewa') : (waitingQris ? 'Selesaikan pembayaran Anda' : 'Pengajuan Anda menunggu persetujuan admin')}</h2><p>{isApproved ? 'Ajukan pengembalian setelah selesai menggunakan unit.' : waitingQris ? 'Setelah pembayaran QRIS terkonfirmasi, admin akan meninjau booking ini.' : 'Kami akan memberi kabar setelah admin menyetujui atau menolak booking.'}</p></div></div><div className="booking-current-unit"><div className="booking-current-thumb">{booking.unit_image ? <img src={assetUrl(booking.unit_image)} alt={booking.unit_name} /> : <i className="fa-solid fa-mobile-screen-button" />}</div><div className="booking-current-unit-copy"><small>UNIT YANG DISEWA</small><b>{booking.unit_name}</b><span>{booking.district}{booking.village ? ` · ${booking.village}` : ''}</span></div><div className="booking-current-price"><small>Total booking</small><b>{rupiah(booking.estimated_total)}</b></div></div>{!isApproved && <div className="booking-current-details"><span>Tanggal &amp; jam</span><b>{booking.start_date} {String(booking.start_time || '').slice(0,5)}</b><span>Durasi</span><b>{booking.duration_value} {booking.duration_unit === 'hour' ? 'jam' : 'hari'}</b><span>Pembayaran</span><b>{booking.payment_method.toUpperCase()} · {booking.payment_status}</b></div>}{waitingQris && <a className="button button-primary booking-flow-action" href={routeHref('qris', { code: booking.booking_code })}>Lanjutkan pembayaran QRIS <i className="fa-solid fa-arrow-right" /></a>}{isApproved && !booking.return_requested_at && <button className="button button-primary booking-flow-action" disabled={busy} onClick={() => perform(bookingApi.requestReturn)}>Ajukan pengembalian unit</button>}{!isApproved && booking.payment_status !== 'paid' && <button className="booking-cancel-button" disabled={busy} onClick={cancelBooking}>Batalkan booking</button>}</section>;
+  return <section className={`booking-current-card form-card ${isApproved ? 'is-rental-active' : 'is-rental-pending'}`}><div className="co-card-title"><span><i className={`fa-solid ${isApproved ? 'fa-mobile-screen-button' : 'fa-clipboard-check'}`} /> {isApproved ? 'Rental aktif' : 'Status booking'}</span><span className={`status-pill ${isApproved ? 'status-approved' : 'status-pending'}`}>{isApproved ? (booking.return_requested_at ? 'Menunggu konfirmasi kembali' : 'Disetujui admin') : (waitingQris ? 'Menunggu pembayaran' : 'Menunggu persetujuan')}</span></div><div className={`booking-flow-message ${booking.return_requested_at ? 'return-requested' : ''}`}><span className="booking-flow-icon"><i className={`fa-solid ${isApproved ? 'fa-circle-check' : waitingQris ? 'fa-qrcode' : 'fa-clock'}`} /></span><div><h2>{isApproved ? (booking.return_requested_at ? 'Menunggu konfirmasi pengembalian' : 'Booking disetujui — unit siap disewa') : (waitingQris ? 'Selesaikan pembayaran Anda' : 'Pengajuan Anda menunggu persetujuan admin')}</h2><p>{isApproved ? 'Ajukan pengembalian setelah selesai menggunakan unit.' : waitingQris ? 'Setelah pembayaran QRIS terkonfirmasi, admin akan meninjau booking ini.' : 'Kami akan memberi kabar setelah admin menyetujui atau menolak booking.'}</p></div></div><div className="booking-current-unit"><div className="booking-current-thumb">{booking.unit_image ? <img src={assetUrl(booking.unit_image)} alt={booking.unit_name} /> : <i className="fa-solid fa-mobile-screen-button" />}</div><div className="booking-current-unit-copy"><small>UNIT YANG DISEWA</small><b>{booking.unit_name}</b><span>{booking.district}{booking.village ? ` · ${booking.village}` : ''}</span></div><div className="booking-current-price"><small>Total booking</small><b>{rupiah(booking.estimated_total)}</b></div></div>{!isApproved && <div className="booking-current-details"><span>Tanggal &amp; jam</span><b>{booking.start_date} {String(booking.start_time || '').slice(0,5)}</b><span>Durasi</span><b>{booking.duration_value} {booking.duration_unit === 'hour' ? 'jam' : 'hari'}{booking.bonus_duration_value ? ` + bonus ${booking.bonus_duration_value} ${booking.bonus_duration_unit === 'hour' ? 'jam' : 'hari'}` : ''}</b><span>Pembayaran</span><b>{booking.payment_method.toUpperCase()} · {booking.payment_status}</b></div>}{waitingQris && <a className="button button-primary booking-flow-action" href={routeHref('qris', { code: booking.booking_code })}>Lanjutkan pembayaran QRIS <i className="fa-solid fa-arrow-right" /></a>}{isApproved && !booking.return_requested_at && <button className="button button-primary booking-flow-action" disabled={busy} onClick={() => perform(bookingApi.requestReturn)}>Ajukan pengembalian unit</button>}{!isApproved && booking.payment_status !== 'paid' && <button className="booking-cancel-button" disabled={busy} onClick={cancelBooking}>Batalkan booking</button>}</section>;
 }
 
 function BookingsPage() {
@@ -986,6 +1094,7 @@ function QrisPage() {
 }
 
 function AccountPage() {
+  const { setCustomer: setSessionCustomer } = useContext(AdminSessionContext);
   const [customer, setCustomer] = useState(null);
   const [bookings, setBookings] = useState([]);
   const [error, setError] = useState('');
@@ -1006,6 +1115,7 @@ function AccountPage() {
   useEffect(() => {
     authApi.current().then((result) => {
       setCustomer(result.data);
+      setSessionCustomer(result.data);
       bookingApi.list().then((items) => setBookings(items.data)).catch(() => {});
     }).catch((reason) => { if (reason.status !== 401 && reason.status !== 403) setError(reason.message); }).finally(() => setLoading(false));
   }, []);
@@ -1055,11 +1165,11 @@ function AccountPage() {
       {customer.role !== 'admin' && !customer.wa_verified && <section className="form-card account-verification-card" id="verifikasi-wa"><div className="account-card-icon"><i className="fa-brands fa-whatsapp" /></div><h2>Verifikasi Nomor WhatsApp</h2><p><span className="status-pill status-pending">Belum diverifikasi</span></p><p>Wajib verifikasi nomor WhatsApp menggunakan kode OTP sebelum mengajukan booking.</p><a className="button button-primary" href={routeHref('whatsapp')}>Verifikasi Nomor WA <i className="fa-solid fa-arrow-right" /></a></section>}
       {customer.role !== 'admin' && customer.status_kyc !== 'terverifikasi' && <section className="form-card account-verification-card" id="verifikasi"><div className="account-card-icon light"><i className="fa-solid fa-user-shield" /></div><h2>Verifikasi e-KTP &amp; Wajah</h2><p><span className={`status-pill ${customer.status_kyc === 'ditolak' ? 'status-rejected' : 'status-pending'}`}>{verificationLabel}</span></p>{customer.status_kyc === 'menunggu' ? <><p>Pengajuan e-KTP &amp; wajah Anda sedang menunggu peninjauan admin.</p><a className="button button-light-blue" href={routeHref('kyc')}>Lihat status verifikasi <i className="fa-solid fa-arrow-right" /></a></> : <><p>Lakukan verifikasi e-KTP dan wajah di halaman verifikasi untuk mengaktifkan fitur booking.</p>{customer.status_kyc === 'ditolak' && customer.catatan_kyc && <p><b>Catatan admin:</b> {customer.catatan_kyc}</p>}<a className="button button-primary" href={routeHref('kyc')}>Verifikasi Wajah &amp; e-KYC <i className="fa-solid fa-arrow-right" /></a></>}</section>}
 
-      <details className="account-settings-dropdown" id="pengaturan-akun"><summary className="account-settings-summary"><span className="account-settings-summary-icon"><i className="fa-solid fa-sliders" /></span><span className="account-settings-summary-copy"><b>Pengaturan akun</b><small>Informasi pribadi, foto profil, dan kontak</small></span><i className="fa-solid fa-chevron-down account-settings-chevron" /></summary><div className="account-settings-content"><div className="account-grid"><ProfileEditor customer={customer} onSave={setCustomer} /><article className="form-card account-form-card"><span className="account-card-icon light"><i className="fa-solid fa-shield-halved" /></span><h2>Keamanan akun</h2><p>Jaga kerahasiaan kata sandi dan jangan bagikan kode masuk kepada orang lain.</p><p>Jika perlu bantuan akses akun, hubungi admin iGadget Phone.</p><a className="button button-light-blue" href={routeHref('home')}>Kembali ke beranda</a></article></div></div></details>
+      <details className="account-settings-dropdown" id="pengaturan-akun"><summary className="account-settings-summary"><span className="account-settings-summary-icon"><i className="fa-solid fa-sliders" /></span><span className="account-settings-summary-copy"><b>Pengaturan akun</b><small>Informasi pribadi, foto profil, dan kontak</small></span><i className="fa-solid fa-chevron-down account-settings-chevron" /></summary><div className="account-settings-content"><div className="account-grid"><ProfileEditor customer={customer} onSave={(updated) => { setCustomer(updated); setSessionCustomer(updated); }} /><article className="form-card account-form-card"><span className="account-card-icon light"><i className="fa-solid fa-shield-halved" /></span><h2>Keamanan akun</h2><p>Jaga kerahasiaan kata sandi dan jangan bagikan kode masuk kepada orang lain.</p><p>Jika perlu bantuan akses akun, hubungi admin iGadget Phone.</p><a className="button button-light-blue" href={routeHref('home')}>Kembali ke beranda</a></article></div></div></details>
 
       <details className="account-settings-dropdown" id="pengaturan-sistem" style={{ marginTop: 17 }}><summary className="account-settings-summary"><span className="account-settings-summary-icon system-summary-icon"><i className="fa-solid fa-gear" /></span><span className="account-settings-summary-copy"><b>Pengaturan sistem</b><small>Bahasa, tema tampilan, dan preferensi lainnya</small></span><i className="fa-solid fa-chevron-down account-settings-chevron" /></summary><div className="account-settings-content"><div className="sys-settings-grid"><div className="form-card account-form-card" style={{ margin: 0 }}><span className="account-card-icon"><i className="fa-solid fa-globe" /></span><h2>Bahasa &amp; Tema</h2><p>Sesuaikan tampilan dan bahasa aplikasi sesuai kenyamanan Anda.</p><label className="sys-language-label">Bahasa aplikasi<span className="sys-lang-control"><button type="button" className="sys-lang-trigger" aria-haspopup="listbox" aria-expanded={languageOpen} onClick={toggleLanguageMenu}><span>{prefs.lang === 'en' ? 'English' : 'Bahasa Indonesia'}</span><i className="fa-solid fa-chevron-down" /></button>{languageVisible && <span className={`sys-lang-menu ${languageClosing ? 'is-closing' : 'is-opening'}`}><button type="button" role="option" aria-selected={prefs.lang === 'id'} onClick={() => { savePrefs({ lang: 'id' }); toggleLanguageMenu(); }}>Bahasa Indonesia</button><button type="button" role="option" aria-selected={prefs.lang === 'en'} onClick={() => { savePrefs({ lang: 'en' }); toggleLanguageMenu(); }}>English</button></span>}</span></label><div className="sys-theme-group"><span className="sys-field-label">Tema tampilan</span><div className="sys-theme-options" role="radiogroup" aria-label="Pilih tema">{[['default','fa-circle-half-stroke','Default'],['light','fa-sun','Terang'],['dark','fa-moon','Gelap']].map(([theme,icon,label]) => <button key={theme} type="button" className={`sys-theme-btn ${prefs.theme === theme ? 'is-active' : ''}`} aria-checked={prefs.theme === theme} role="radio" onClick={() => savePrefs({ theme })}><i className={`fa-solid ${icon}`} /><span>{label}</span></button>)}</div></div></div><div className="form-card account-form-card" style={{ margin: 0 }}><span className="account-card-icon light"><i className="fa-solid fa-sliders" /></span><h2>Preferensi lainnya</h2><p>Pengaturan tambahan untuk notifikasi dan performa halaman.</p><label className="sys-toggle-row"><span><b>Notifikasi promo &amp; status</b><small>Tampilkan penanda info promo aktif di header</small></span><input type="checkbox" checked={prefs.notif} onChange={(event) => savePrefs({ notif: event.target.checked })} /></label><label className="sys-toggle-row"><span><b>Mode hemat animasi</b><small>Kurangi efek transisi untuk perangkat lebih ringan</small></span><input type="checkbox" checked={prefs.compact} onChange={(event) => savePrefs({ compact: event.target.checked })} /></label><p className="sys-save-status" aria-live="polite">{savedNotice}</p></div></div></div></details>
 
-      <details className="account-history-dropdown" id="riwayat"><summary className="account-history-summary"><span className="account-settings-summary-icon history-summary-icon"><i className="fa-solid fa-clock-rotate-left" /></span><span className="account-settings-summary-copy"><b>{customer.role === 'admin' ? 'Booking terbaru' : 'Riwayat booking'}</b><small>{customer.role === 'admin' ? 'Pengajuan pelanggan yang tercatat di sistem' : 'Daftar pengajuan dan status rental Anda'}</small></span><span className="history-count">{bookings.length}</span><i className="fa-solid fa-chevron-down account-settings-chevron" /></summary><div className="account-history-content"><section className="history-section account-history-section">{bookings.length ? <div className="table-wrap"><table><thead><tr><th>Kode booking</th>{customer.role === 'admin' && <th>Pelanggan</th>}<th>Unit &amp; lokasi</th><th>Jadwal</th><th>Total</th><th>Status</th></tr></thead><tbody>{bookings.map((booking) => <tr key={booking.id}><td><b>{booking.booking_code}</b><small>{dateText(booking.created_at)}</small></td>{customer.role === 'admin' && <td>{booking.renter_name}<small>{booking.renter_phone}</small></td>}<td>{booking.unit_name}<small>{booking.district}{booking.village ? ` · ${booking.village}` : ''} · {deliveryText(booking.delivery_method)}{booking.shipping_fee > 0 ? ` (Ongkir ${rupiah(booking.shipping_fee)})` : ''}</small></td><td>{dateText(booking.start_date)}{booking.start_time ? ` · ${String(booking.start_time).slice(0,5)}` : ''}<small>{booking.duration_value} {booking.duration_unit === 'hour' ? 'jam' : 'hari'}</small></td><td>{rupiah(booking.estimated_total)}<small>{paymentText(booking.payment_method)} · {booking.payment_status === 'paid' ? 'Lunas' : 'Belum bayar'}{booking.discount_amount > 0 ? ` · Diskon ${rupiah(booking.discount_amount)}` : ''}{customer.role !== 'admin' && booking.payment_method === 'qris' && booking.payment_status !== 'paid' && <> · <a href={routeHref('qris', { code: booking.booking_code })}>Bayar QRIS</a></>}</small></td><td><span className={`status-pill status-${booking.status}`}>{booking_status(booking.status)}</span></td></tr>)}</tbody></table></div> : <div className="empty-state account-empty-history"><i className="fa-regular fa-calendar" /><h2>{customer.role === 'admin' ? 'Belum ada booking masuk' : 'Belum ada booking'}</h2><p>{customer.role === 'admin' ? 'Booking pelanggan akan tercatat di sini.' : 'Booking yang Anda ajukan akan muncul di sini.'}</p>{customer.role !== 'admin' && <a className="button button-primary" href={routeHref('units')}>Jelajahi unit</a>}</div>}</section></div></details>
+      <details className="account-history-dropdown" id="riwayat"><summary className="account-history-summary"><span className="account-settings-summary-icon history-summary-icon"><i className="fa-solid fa-clock-rotate-left" /></span><span className="account-settings-summary-copy"><b>{customer.role === 'admin' ? 'Booking terbaru' : 'Riwayat booking'}</b><small>{customer.role === 'admin' ? 'Pengajuan pelanggan yang tercatat di sistem' : 'Daftar pengajuan dan status rental Anda'}</small></span><span className="history-count">{bookings.length}</span><i className="fa-solid fa-chevron-down account-settings-chevron" /></summary><div className="account-history-content"><section className="history-section account-history-section">{bookings.length ? <div className="table-wrap"><table><thead><tr><th>Kode booking</th>{customer.role === 'admin' && <th>Pelanggan</th>}<th>Unit &amp; lokasi</th><th>Jadwal</th><th>Total</th><th>Status</th></tr></thead><tbody>{bookings.map((booking) => <tr key={booking.id}><td><b>{booking.booking_code}</b><small>{dateText(booking.created_at)}</small></td>{customer.role === 'admin' && <td>{booking.renter_name}<small>{booking.renter_phone}</small></td>}<td>{booking.unit_name}<small>{booking.district}{booking.village ? ` · ${booking.village}` : ''} · {deliveryText(booking.delivery_method)}{booking.shipping_fee > 0 ? ` (Ongkir ${rupiah(booking.shipping_fee)})` : ''}</small></td><td>{dateText(booking.start_date)}{booking.start_time ? ` · ${String(booking.start_time).slice(0,5)}` : ''}<small>{booking.duration_value} {booking.duration_unit === 'hour' ? 'jam' : 'hari'}{booking.bonus_duration_value ? ` + bonus ${booking.bonus_duration_value} ${booking.bonus_duration_unit === 'hour' ? 'jam' : 'hari'}` : ''}</small></td><td>{rupiah(booking.estimated_total)}<small>{paymentText(booking.payment_method)} · {booking.payment_status === 'paid' ? 'Lunas' : 'Belum bayar'}{booking.discount_amount > 0 ? ` · Diskon ${rupiah(booking.discount_amount)}` : ''}{customer.role !== 'admin' && booking.payment_method === 'qris' && booking.payment_status !== 'paid' && <> · <a href={routeHref('qris', { code: booking.booking_code })}>Bayar QRIS</a></>}</small></td><td><span className={`status-pill status-${booking.status}`}>{booking_status(booking.status)}</span></td></tr>)}</tbody></table></div> : <div className="empty-state account-empty-history"><i className="fa-regular fa-calendar" /><h2>{customer.role === 'admin' ? 'Belum ada booking masuk' : 'Belum ada booking'}</h2><p>{customer.role === 'admin' ? 'Booking pelanggan akan tercatat di sini.' : 'Booking yang Anda ajukan akan muncul di sini.'}</p>{customer.role !== 'admin' && <a className="button button-primary" href={routeHref('units')}>Jelajahi unit</a>}</div>}</section></div></details>
 
       <details className="account-settings-dropdown account-info-dropdown"><summary className="account-settings-summary"><span className="account-settings-summary-icon about-summary-icon"><i className="fa-solid fa-circle-info" /></span><span className="account-settings-summary-copy"><b>Tentang iGadget Phone</b><small>Layanan rental iPhone di Sumenep</small></span><i className="fa-solid fa-chevron-down account-settings-chevron" /></summary><div className="account-settings-content"><div className="account-about-content"><h2>Rental iPhone lebih praktis</h2><p>iGadget Phone membantu Anda menyewa iPhone untuk liburan, acara, pekerjaan, dan membuat konten di Sumenep.</p><div className="account-about-points"><span><i className="fa-solid fa-mobile-screen-button" /> Pilihan unit iPhone</span><span><i className="fa-solid fa-calendar-check" /> Jadwal rental fleksibel</span><span><i className="fa-solid fa-truck-fast" /> Ambil di outlet atau minta pengantaran</span></div><a className="small-button account-about-link" href={routeHref('units')}>Lihat unit tersedia <i className="fa-solid fa-arrow-right" /></a></div></div></details>
       <details className="account-settings-dropdown account-info-dropdown"><summary className="account-settings-summary"><span className="account-settings-summary-icon help-summary-icon"><i className="fa-regular fa-circle-question" /></span><span className="account-settings-summary-copy"><b>Bantuan</b><small>Jawaban cepat dan kontak dukungan</small></span><i className="fa-solid fa-chevron-down account-settings-chevron" /></summary><div className="account-settings-content"><div className="account-help-content"><details className="account-help-faq"><summary>Bagaimana cara membuat booking?</summary><p>Pilih unit, tentukan jadwal dan durasi, lengkapi lokasi, lalu kirim booking. Statusnya dapat dilihat di menu Riwayat booking.</p></details><details className="account-help-faq"><summary>Bagaimana mengetahui booking disetujui?</summary><p>Buka halaman Booking atau Riwayat booking. Status akan diperbarui setelah admin meninjau pengajuan Anda.</p></details><details className="account-help-faq"><summary>Bagaimana menghubungi admin?</summary><p>Hubungi tim iGadget Phone melalui WhatsApp atau buka pusat bantuan untuk informasi lebih lanjut.</p></details><div className="account-help-actions"><a className="small-button" href={routeHref('help')}><i className="fa-solid fa-book-open" /> Pusat bantuan</a><a className="small-button primary-small" href={routeHref('help')}><i className="fa-brands fa-whatsapp" /> Chat WhatsApp</a></div></div></div></details>
@@ -1085,7 +1195,12 @@ function ProfileEditor({ customer, onSave }) {
     event.preventDefault(); setBusy(true); setMessage('');
     try {
       const result = await authApi.updateProfile(new FormData(event.currentTarget));
-      onSave(result.data); setMessage('Profil tersimpan.');
+      onSave(result.data);
+      if (result.data.profile_photo) {
+        setPreview(assetUrl(result.data.profile_photo));
+        setFileLabel('Foto profil tersimpan.');
+      }
+      setMessage('Profil tersimpan.');
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
   }
@@ -1151,7 +1266,6 @@ function KycCamera({ mode, onClose, onCapture }) {
   const [status, setStatus] = useState(mode === 'selfie' ? 'Menyiapkan selfie…' : 'Posisikan e-KTP di bingkai.');
   const [error, setError] = useState('');
   const [livePassed, setLivePassed] = useState(false);
-  const turnRight = useRef(Math.random() > 0.5);
   useEffect(() => {
     let active = true;
     let stream;
@@ -1161,54 +1275,95 @@ function KycCamera({ mode, onClose, onCapture }) {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('Gunakan HTTPS atau localhost dan izinkan kamera.');
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: mode === 'ktp' ? 'environment' : 'user' }, width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
         if (!active) { stream.getTracks().forEach((track) => track.stop()); return; }
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+        const video = videoRef.current;
+        if (!video) throw new Error('Tampilan kamera belum siap. Tutup lalu buka kamera kembali.');
+        video.srcObject = stream;
+        await video.play();
+        if (!video.videoWidth) {
+          await new Promise((resolve, reject) => {
+            const cleanup = () => {
+              window.clearTimeout(timeout);
+              video.removeEventListener('loadedmetadata', checkReady);
+              video.removeEventListener('loadeddata', checkReady);
+              video.removeEventListener('error', fail);
+            };
+            const checkReady = () => {
+              if (!video.videoWidth) return;
+              cleanup();
+              resolve();
+            };
+            const fail = () => { cleanup(); reject(new Error('Kamera tidak menghasilkan gambar. Tutup lalu buka kembali kamera.')); };
+            const timeout = window.setTimeout(fail, 10000);
+            video.addEventListener('loadedmetadata', checkReady);
+            video.addEventListener('loadeddata', checkReady);
+            video.addEventListener('error', fail);
+            checkReady();
+          });
+        }
+        if (!active) return;
         setReady(true);
         if (mode !== 'selfie') return;
         try {
           setStatus('Lihat kamera.');
           const api = await loadKycFaceApi(false);
-          let phase = 'center'; let baseline = 0; let centerCount = 0; let turnCount = 0; let returnCount = 0;
-          while (active && !livePassed) {
-            await wait(220);
+          let phase = 'center'; let baseline = 0; let centerCount = 0; let openEyeBaseline = 0; let blinkDetected = false; let stillCount = 0;
+          const distance2d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+          const eyeRatio = (points, start) => {
+            const width = distance2d(points[start], points[start + 3]);
+            return width ? (distance2d(points[start + 1], points[start + 5]) + distance2d(points[start + 2], points[start + 4])) / (2 * width) : 0;
+          };
+          while (active && phase !== 'countdown') {
+            await wait(140);
             if (!active || videoRef.current?.readyState < 2) continue;
-            const detections = await api.detectAllFaces(videoRef.current, new api.SsdMobilenetv1Options({ minConfidence: 0.55 })).withFaceLandmarks();
+            const detections = await api.detectAllFaces(videoRef.current, new api.SsdMobilenetv1Options({ minConfidence: 0.4 })).withFaceLandmarks();
             if (!active) break;
             if (detections.length !== 1) { setStatus(detections.length ? 'Satu wajah saja.' : 'Posisikan wajah di tengah.'); continue; }
             const face = detections[0];
             const ratio = (face.landmarks.positions[30].x - face.detection.box.x) / face.detection.box.width;
+            const points = face.landmarks.positions;
+            const eyesOpen = (eyeRatio(points, 36) + eyeRatio(points, 42)) / 2;
             if (phase === 'center') {
-              baseline = (baseline * centerCount + ratio) / (centerCount + 1); centerCount += 1;
-              if (centerCount >= 7) { phase = 'turn'; setStatus(`Toleh ${turnRight.current ? 'kanan' : 'kiri'}.`); }
-            } else if (phase === 'turn') {
-              const delta = ratio - baseline;
-              if ((turnRight.current ? delta < -0.055 : delta > 0.055)) turnCount += 1; else turnCount = Math.max(0, turnCount - 1);
-              if (turnCount >= 3) { phase = 'return'; setStatus('Kembali lihat kamera.'); }
-            } else if (phase === 'return') {
-              if (Math.abs(ratio - baseline) < 0.035) returnCount += 1; else returnCount = 0;
-              if (returnCount >= 4) { setLivePassed(true); setStatus('Gerakan berhasil. Mengambil selfie otomatis…'); await wait(700); if (active) captureRef.current?.(true); break; }
+              baseline = (baseline * centerCount + ratio) / (centerCount + 1);
+              openEyeBaseline = (openEyeBaseline * centerCount + eyesOpen) / (centerCount + 1);
+              centerCount += 1;
+              setStatus('Posisikan wajah di tengah dan tatap kamera.');
+              if (centerCount >= 7) { phase = 'blink'; setStatus('Kedipkan mata satu kali.'); }
+            } else if (phase === 'blink') {
+              if (openEyeBaseline > 0.08 && eyesOpen < openEyeBaseline * 0.68) { phase = 'blink-open'; blinkDetected = true; setStatus('Bagus. Buka mata dan tatap kamera.'); }
+            } else if (phase === 'blink-open') {
+              if (eyesOpen > openEyeBaseline * 0.82) { phase = 'still'; setStatus('Diam dan tatap kamera.'); }
+            } else if (phase === 'still') {
+              if (eyesOpen > openEyeBaseline * 0.78 && Math.abs(ratio - baseline) < 0.07) stillCount += 1;
+              else stillCount = 0;
+              if (stillCount >= 7 && blinkDetected) { phase = 'countdown'; break; }
             }
+          }
+          if (active && phase === 'countdown') {
+            for (const count of ['3', '2', '1']) { setStatus(`Foto diambil dalam ${count}…`); await wait(1000); if (!active) break; }
+            if (active) { setLivePassed(true); setStatus('Mengambil foto…'); captureRef.current?.(true); }
           }
         } catch (faceError) {
           if (active) { setError('Pemeriksaan gagal. Tutup kamera lalu coba lagi.'); setStatus('Coba lagi.'); }
         }
-      } catch (cameraError) { if (active) { setReady(true); setError(cameraError.name === 'NotAllowedError' ? 'Izinkan akses kamera.' : cameraError.message || 'Kamera tidak tersedia.'); } }
+      } catch (cameraError) { if (active) { setReady(false); setError(cameraError.name === 'NotAllowedError' ? 'Izin kamera belum diberikan. Izinkan kamera untuk situs ini, lalu buka ulang kamera.' : cameraError.message || 'Kamera tidak tersedia.'); } }
     }
     start();
     return () => { active = false; stream?.getTracks().forEach((track) => track.stop()); };
   }, [mode]);
   async function capture(liveOverride = livePassed) {
     const video = videoRef.current;
-    if (!video?.videoWidth) return;
+    if (!video?.videoWidth) { setError('Kamera belum siap. Tunggu sampai pratinjau kamera terlihat, lalu coba lagi.'); return; }
     const canvas = document.createElement('canvas'); canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-    canvas.getContext('2d', { alpha: false }).drawImage(video, 0, 0, canvas.width, canvas.height);
+    const context = canvas.getContext('2d', { alpha: false });
+    if (!context) { setError('Kamera tidak dapat mengambil gambar di perangkat ini.'); return; }
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
     if (!blob) { setError('Foto tidak berhasil diambil. Coba lagi.'); return; }
-    onCapture(new File([blob], `${mode === 'ktp' ? 'foto-ktp' : 'selfie'}-${Date.now()}.jpg`, { type: 'image/jpeg' }), mode === 'selfie' && liveOverride);
+    onCapture(new File([blob], `${mode === 'ktp' ? 'foto-ktp' : 'selfie'}-${Date.now()}.jpg`, { type: 'image/jpeg' }), mode, mode === 'selfie' && liveOverride);
   }
   captureRef.current = capture;
   return <section className={`kyc-camera-panel is-${mode}`} role="dialog" aria-modal="true" aria-label={mode === 'ktp' ? 'Kamera e-KTP' : 'Kamera selfie'}>
-    <div className="kyc-camera-view"><video ref={videoRef} playsInline muted className={mode === 'selfie' ? 'is-mirrored' : ''}/><div className={`kyc-camera-guide guide-${mode}`} aria-hidden="true"><span/></div>{!ready && <div className="kyc-camera-loading"><i className="fa-solid fa-spinner fa-spin"/> Membuka kamera…</div>}</div>
+    <div className="kyc-camera-view"><video ref={videoRef} playsInline muted className={mode === 'selfie' ? 'is-mirrored' : ''}/><div className={`kyc-camera-guide guide-${mode}`} aria-hidden="true"><span/></div>{!ready && !error && <div className="kyc-camera-loading"><i className="fa-solid fa-spinner fa-spin"/> Membuka kamera…</div>}</div>
     <p className="kyc-camera-status" role="status">{status}</p>
     {error && <p className="notice-box" role="alert">{error}</p>}
     <div className="kyc-camera-actions"><button className="button button-quiet" type="button" onClick={onClose}>Tutup kamera</button>{mode === 'ktp' ? <button className="button button-primary" type="button" disabled={!ready} onClick={() => capture()}>Ambil foto e-KTP</button> : <span className="kyc-camera-auto"><i className={livePassed ? 'fa-solid fa-circle-check' : 'fa-solid fa-spinner fa-spin'}/>{livePassed ? 'Selfie tersimpan otomatis' : 'Selfie diambil otomatis setelah gerakan cocok'}</span>}</div>
@@ -1241,10 +1396,23 @@ function KycPage() {
   const [districtValue, setDistrictValue] = useState('');
   const [addressValue, setAddressValue] = useState('');
   const [livenessPassed, setLivenessPassed] = useState(false);
+  const [consented, setConsented] = useState(false);
   useEffect(() => {
     let active = true;
     Promise.all([authApi.current(), authApi.kycStatus()]).then(([account, result]) => {
-      if (active) { setCustomer(account.data); setKyc(result.data); setNikValue(result.data.nik || ''); setNameValue(result.data.full_name || account.data.full_name || ''); setPhoneValue(result.data.phone || account.data.phone || ''); setBirthPlaceValue(result.data.birth_place || ''); setBirthDateValue(result.data.birth_date || ''); setMaritalStatusValue(result.data.marital_status || ''); setDistrictValue(result.data.kecamatan || ''); setAddressValue(result.data.alamat || ''); setLivenessPassed(false); }
+      if (!active) return;
+      setCustomer(account.data); setKyc(result.data); setNikValue(result.data.nik || ''); setNameValue(result.data.full_name || account.data.full_name || ''); setPhoneValue(result.data.phone || account.data.phone || ''); setBirthPlaceValue(result.data.birth_place || ''); setBirthDateValue(result.data.birth_date || ''); setMaritalStatusValue(result.data.marital_status || ''); setDistrictValue(result.data.kecamatan || ''); setAddressValue(result.data.alamat || ''); setLivenessPassed(false);
+      setKycStep(result.data.draft_step === 'review' ? 4 : result.data.draft_step === 'selfie' ? 3 : result.data.draft_step === 'ocr' ? 2 : 1);
+      setOcrComplete(!!result.data.ocr_completed); setConsented(!!result.data.kyc_consent_at);
+      if (result.data.has_ktp && !['menunggu', 'terverifikasi'].includes(result.data.status_kyc)) {
+        authApi.kycMedia('ktp').then(async (response) => {
+          if (!response.ok) throw new Error('Foto e-KTP tersimpan, tetapi belum dapat dibuka.');
+          const blob = await response.blob(); const file = new File([blob], 'foto-ktp-tersimpan.jpg', { type: blob.type || 'image/jpeg' });
+          if (!active) return;
+          setKtpFile(file); setKtpPreview(URL.createObjectURL(blob));
+          if (!result.data.ocr_completed) processKtpOcr(file);
+        }).catch((error) => { if (active) setMessage(error.message); });
+      }
     }).catch((error) => { if (active) setMessage(error.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
@@ -1295,26 +1463,40 @@ function KycPage() {
     } catch (error) { setOcrStatus('OCR gagal dimuat. Periksa koneksi internet lalu ulangi pembacaan untuk melanjutkan.'); }
     finally { try { await worker?.terminate(); } catch {} }
   }
-  function onCameraCapture(file, mode, live) {
+  async function onCameraCapture(file, mode, live) {
     const preview = URL.createObjectURL(file);
-    if (mode === 'ktp') { setKtpFile(file); setKtpPreview(preview); setSelfieFile(null); setSelfiePreview(''); setLivenessPassed(false); setScore(null); setKycStep(2); processKtpOcr(file); }
-    else {
-      if (!live) { URL.revokeObjectURL(preview); setMessage('Tantangan gerak belum berhasil. Ulangi selfie untuk melanjutkan.'); return; }
-      setSelfieFile(file); setSelfiePreview(preview); setLivenessPassed(true); setScore(null); setKycStep(4);
+    if (mode === 'ktp') {
+      setKtpFile(file); setKtpPreview(preview); setSelfieFile(null); setSelfiePreview(''); setLivenessPassed(false); setScore(null); setKycStep(2); setCameraMode(''); setMessage('Menyimpan foto e-KTP...');
+      try { const data = new FormData(); data.set('stage', 'ktp'); data.set('ktp_file', file); const result = await authApi.saveKycDraft(data); setKyc((current) => ({ ...current, ...result.data })); setMessage('Foto e-KTP tersimpan. Membaca teks kartu...'); processKtpOcr(file); }
+      catch (error) { setMessage(`Foto e-KTP belum tersimpan ke server: ${error.message} Ambil ulang atau buka kembali kamera untuk mencoba lagi.`); }
     }
-    setCameraMode(''); setMessage('');
+    else {
+      if (!live) { URL.revokeObjectURL(preview); setMessage('Tantangan kedip belum selesai. Ulangi selfie untuk melanjutkan.'); return; }
+      setSelfieFile(file); setSelfiePreview(preview); setLivenessPassed(true); setScore(null); setKycStep(4); setCameraMode(''); setBusy(true); setMessage('Menyimpan selfie dan mengirim pengajuan...');
+      try {
+        const data = new FormData(); data.set('stage', 'selfie'); data.set('selfie_file', file); data.set('liveness_passed', 'true');
+        data.set('nik', nikValue); data.set('full_name', nameValue); data.set('phone', phoneValue); data.set('birth_place', birthPlaceValue); data.set('birth_date', birthDateValue); data.set('marital_status', maritalStatusValue); data.set('kecamatan', districtValue); data.set('alamat', addressValue);
+        const result = await authApi.saveKycDraft(data); setCustomer(result.data); setKyc((current) => ({ ...current, ...result.data })); setMessage('Pengajuan terkirim. Menunggu pemeriksaan admin kurang dari 24 jam.');
+      } catch (error) { setMessage(`Selfie belum terkirim: ${error.message} Foto tetap tersimpan di perangkat ini. Gunakan tombol kirim ulang untuk mencoba lagi.`); }
+      finally { setBusy(false); }
+    }
   }
-  function continueFromOcr() {
+  async function continueFromOcr() {
     if (!ktpFile) { setMessage('Ambil foto e-KTP terlebih dahulu.'); return; }
-    if (!ocrComplete) { setMessage('Tunggu OCR selesai atau ulangi pembacaan sebelum melanjutkan.'); return; }
     if (nikValue.length !== 16 || !nameValue.trim() || !phoneValue.trim() || !districtValue.trim() || !addressValue.trim()) { setMessage('Periksa NIK, nama, nomor WhatsApp, kecamatan, dan alamat terlebih dahulu.'); return; }
-    setMessage(''); setKycStep(3);
+    if (!consented) { setMessage('Setujui pemrosesan data identitas untuk menyimpan dan melanjutkan.'); return; }
+    setBusy(true); setMessage('Menyimpan hasil OCR dan data yang sudah diperiksa...');
+    try {
+      const data = new FormData(); data.set('stage', 'ocr'); data.set('kyc_consent', 'true'); data.set('nik', nikValue); data.set('full_name', nameValue); data.set('phone', phoneValue); data.set('birth_place', birthPlaceValue); data.set('birth_date', birthDateValue); data.set('marital_status', maritalStatusValue); data.set('kecamatan', districtValue); data.set('alamat', addressValue);
+      const result = await authApi.saveKycDraft(data); setKyc((current) => ({ ...current, ...result.data })); setMessage('Data tersimpan otomatis.'); setKycStep(3);
+    } catch (error) { setMessage(`Data belum tersimpan: ${error.message}`); }
+    finally { setBusy(false); }
   }
   async function submit(event) {
     event.preventDefault(); setBusy(true); setMessage('');
     try {
       if (kycStep !== 4 || !ktpFile || !selfieFile || !livenessPassed) throw new Error('Selesaikan foto e-KTP, OCR, tantangan selfie, dan pencocokan sesuai urutan.');
-      if (score === null || score <= 0) throw new Error('Pencocokan wajah belum lolos. Ambil ulang foto yang lebih jelas sebelum mengirim.');
+      if (score === null) throw new Error('Jalankan pemeriksaan awal wajah sebelum mengirim pengajuan.');
       const data = new FormData(event.currentTarget);
       if (!ktpFile || !selfieFile) throw new Error('Ambil foto e-KTP dan selfie menggunakan kamera sebelum mengirim.');
       data.set('ktp_file', ktpFile);
@@ -1344,14 +1526,14 @@ function KycPage() {
           const image = new Image(); image.src = source;
           await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; });
           if (image.naturalWidth < 320 || image.naturalHeight < 240) throw new Error(`${label}: resolusi foto terlalu rendah. Gunakan foto yang lebih besar dan tajam.`);
-          const results = await api.detectAllFaces(image, new api.SsdMobilenetv1Options({ minConfidence: 0.55 }))
+          const results = await api.detectAllFaces(image, new api.SsdMobilenetv1Options({ minConfidence: 0.4 }))
             .withFaceLandmarks().withFaceDescriptors();
           if (results.length === 0) throw new Error(`${label}: wajah tidak terdeteksi. Pastikan wajah terlihat jelas dan foto tidak buram.`);
           if (results.length > 1) throw new Error(`${label}: terdeteksi ${results.length} wajah. Gunakan foto yang hanya menampilkan satu orang.`);
           const face = results[0];
           const box = face.detection.box;
-          if (box.width < 70 || box.height < 70) throw new Error(`${label}: wajah terlalu kecil di dalam foto. Dekatkan kamera atau gunakan foto yang lebih jelas.`);
-          if (face.detection.score < 0.55) throw new Error(`${label}: kualitas deteksi wajah rendah. Ambil foto dengan pencahayaan merata.`);
+          if (box.width < 40 || box.height < 40) throw new Error(`${label}: wajah terlalu kecil untuk dibaca. Ambil ulang dengan wajah atau foto e-KTP lebih dekat dan tajam.`);
+          if (face.detection.score < 0.4) throw new Error(`${label}: kualitas deteksi wajah rendah. Ambil foto dengan pencahayaan merata.`);
           return face.descriptor;
         } finally { URL.revokeObjectURL(source); }
       };
@@ -1361,8 +1543,16 @@ function KycPage() {
       // readable review indicator; it is not a probability or an approval rule.
       const value = Math.round(Math.max(0, Math.min(100, (1 - distance / 0.6) * 100)) * 100) / 100;
       setScore(value);
-      setMessage(`Pemeriksaan awal selesai. Jarak wajah ${distance.toFixed(3)}; indikator kecocokan ${value}%. Hasil ini hanya membantu admin dan tidak menentukan kelulusan.`);
-    } catch (error) { setMessage(/fetch|network|load model/i.test(error.message || '') ? 'Model pemeriksaan wajah tidak dapat dimuat. Pastikan koneksi internet tersedia; Anda tetap dapat mengirim dokumen untuk ditinjau admin.' : error.message || 'Pemeriksaan wajah gagal. Anda tetap dapat mengirim dokumen untuk ditinjau admin.'); }
+      setMessage(value > 0
+        ? `Pemeriksaan awal selesai. Jarak wajah ${distance.toFixed(3)}; indikator kecocokan ${value}%. Hasil akhir tetap diperiksa admin.`
+        : `Pemeriksaan otomatis belum menemukan kecocokan yang meyakinkan. Anda tetap dapat mengirim foto untuk ditinjau manual oleh admin.`);
+    } catch (error) {
+      const reason = error.message || 'Pemeriksaan wajah gagal.';
+      if (/fetch|network|load model|wajah tidak terdeteksi|wajah terlalu kecil|kualitas deteksi wajah rendah/i.test(reason)) {
+        setScore(0);
+        setMessage(`${reason} Anda tetap dapat mengirim dokumen untuk diperiksa manual oleh admin.`);
+      } else setMessage(reason);
+    }
     finally { setMatching(false); }
   }
   if (loading) return <SiteShell view="account"><main className="flow-page"><LoadingState label="Memuat verifikasi identitas" variant="form" /></main></SiteShell>;
@@ -1372,19 +1562,20 @@ function KycPage() {
   const statusCopy = status === 'terverifikasi'
     ? ['Terverifikasi', 'Identitas Anda sudah diperiksa dan dapat digunakan untuk mengajukan booking.']
     : status === 'menunggu'
-      ? ['Menunggu pemeriksaan', 'Dokumen sudah diterima. Admin akan meninjau data dan foto yang Anda kirim.']
+      ? ['Menunggu pemeriksaan', 'Dokumen sudah diterima. Admin akan meninjau data dan foto Anda dalam waktu kurang dari 24 jam.']
       : status === 'ditolak'
         ? ['Perlu diperbaiki', kyc?.catatan_kyc || 'Periksa kembali data dan foto, lalu kirim ulang pengajuan.']
         : ['Belum diverifikasi', 'Foto e-KTP dan selfie diambil langsung dari kamera. Hasil OCR dapat keliru, jadi periksa kembali datanya.'];
   const verifyStep = kycStep;
   return <SiteShell view="account"><main className="flow-page kyc-page"><section className="flow-card kyc-card">
     {!canSubmit && <div className={'kyc-status-card is-' + status}><span className="kyc-status-icon"><i className={'fa-solid ' + (status === 'terverifikasi' ? 'fa-circle-check' : status === 'ditolak' ? 'fa-circle-exclamation' : 'fa-clock')}/></span><div><b>{statusCopy[0]}</b><p>{statusCopy[1]}</p></div></div>}
-    {canSubmit && <ol className="kyc-progress" aria-label="Tahapan verifikasi"><li className={verifyStep > 1 ? 'is-done' : 'is-active'}><span>{verifyStep > 1 ? <i className="fa-solid fa-check"/> : '1'}</span><b>Foto e-KTP</b></li><li className={verifyStep > 2 ? 'is-done' : verifyStep === 2 ? 'is-active' : ''}><span>{verifyStep > 2 ? <i className="fa-solid fa-check"/> : '2'}</span><b>OCR</b></li><li className={verifyStep > 3 ? 'is-done' : verifyStep === 3 ? 'is-active' : ''}><span>{verifyStep > 3 ? <i className="fa-solid fa-check"/> : '3'}</span><b>Selfie</b></li><li className={verifyStep > 4 ? 'is-done' : verifyStep === 4 ? 'is-active' : ''}><span>{verifyStep > 4 ? <i className="fa-solid fa-check"/> : '4'}</span><b>Pencocokan</b></li></ol>}
-    {canSubmit && <form className="flow-form kyc-form" onSubmit={submit} encType="multipart/form-data" noValidate>
+    {canSubmit && <ol className="kyc-progress" aria-label="Tahapan verifikasi"><li className={verifyStep > 1 ? 'is-done' : 'is-active'}><span>{verifyStep > 1 ? <i className="fa-solid fa-check"/> : '1'}</span><b>Foto e-KTP</b></li><li className={verifyStep > 2 ? 'is-done' : verifyStep === 2 ? 'is-active' : ''}><span>{verifyStep > 2 ? <i className="fa-solid fa-check"/> : '2'}</span><b>OCR</b></li><li className={verifyStep > 3 ? 'is-done' : verifyStep === 3 ? 'is-active' : ''}><span>{verifyStep > 3 ? <i className="fa-solid fa-check"/> : '3'}</span><b>Selfie</b></li><li className={verifyStep > 4 ? 'is-done' : verifyStep === 4 ? 'is-active' : ''}><span>{verifyStep > 4 ? <i className="fa-solid fa-check"/> : '4'}</span><b>Terkirim</b></li></ol>}
+    {canSubmit && <form className="flow-form kyc-form" onSubmit={(event) => event.preventDefault()} encType="multipart/form-data" noValidate>
       {kycStep === 1 && <section className="kyc-section kyc-step-panel"><div className="kyc-section-heading"><span>01</span><div><b>Foto e-KTP</b><small>Ambil foto kartu asli sebelum melanjutkan.</small></div></div><div className="kyc-example-images"><figure className="kyc-example-card is-wrong"><b className="kyc-example-label">Salah</b><img src={ktpExampleWrong} alt="Contoh foto e-KTP miring dengan pantulan cahaya"/><figcaption><b>Hindari</b><span>Kartu miring, terpotong, silau, atau buram.</span></figcaption></figure><figure className="kyc-example-card is-correct"><b className="kyc-example-label">Benar</b><img src={ktpExampleCorrect} alt="Contoh foto e-KTP lurus di dalam bingkai kamera"/><figcaption><b>Pastikan</b><span>Seluruh kartu masuk bingkai dan terlihat jelas.</span></figcaption></figure></div><div className="kyc-capture-preview">{ktpPreview ? <img src={ktpPreview} alt="Foto e-KTP yang diambil"/> : <span><i className="fa-regular fa-id-card"/><b>Foto belum diambil</b><small>Kamera belakang akan terbuka dalam tampilan penuh.</small></span>}</div><button className="button button-primary kyc-step-primary" type="button" onClick={() => {setMessage('');setCameraMode('ktp')}}>{ktpPreview ? 'Ambil ulang foto e-KTP' : 'Buka kamera e-KTP'}</button>{cameraMode === 'ktp' && <KycCamera mode="ktp" onClose={() => setCameraMode('')} onCapture={onCameraCapture}/>}</section>}
-      {kycStep === 2 && <section className="kyc-section kyc-step-panel"><div className="kyc-section-heading"><span>02</span><div><b>OCR dan konfirmasi data</b><small>Periksa setiap hasil baca dan koreksi agar sama persis dengan e-KTP.</small></div></div><div className={ocrComplete ? 'kyc-ocr-result is-complete' : 'kyc-ocr-result is-pending'}><b><i className={ocrComplete ? 'fa-solid fa-circle-check' : 'fa-solid fa-spinner fa-spin'}/> {ocrComplete ? 'Pembacaan selesai' : 'OCR sedang membaca foto'}</b><p>{ocrStatus || 'Tunggu sebentar, teks kartu sedang diproses.'}</p>{ocrText && <details><summary>Lihat teks OCR asli</summary><pre>{ocrText}</pre></details>}{!ocrComplete && ktpFile && <button className="small-button" type="button" onClick={() => processKtpOcr(ktpFile)}>Ulangi pembacaan OCR</button>}</div><div className="kyc-data-fields"><label>NIK <small>16 digit</small><input name="nik" inputMode="numeric" pattern="[0-9]{16}" maxLength="16" value={nikValue} onChange={(event) => setNikValue(event.target.value.replace(/\D/g, '').slice(0,16))} placeholder="Hasil OCR akan muncul di sini"/></label><label>Nama lengkap<input name="full_name" value={nameValue} onChange={(event) => setNameValue(event.target.value)} maxLength="120" autoComplete="name"/></label><label>Nomor WhatsApp<input name="phone" type="tel" value={phoneValue} onChange={(event) => setPhoneValue(event.target.value)} maxLength="20" autoComplete="tel"/></label><div className="kyc-form-grid"><label>Tempat lahir<input name="birth_place" value={birthPlaceValue} onChange={(event) => setBirthPlaceValue(event.target.value)} maxLength="80" placeholder="Kota/kabupaten"/></label><label>Tanggal lahir<input name="birth_date" type="date" value={birthDateValue} onChange={(event) => setBirthDateValue(event.target.value)}/></label></div><label>Status perkawinan<select name="marital_status" value={maritalStatusValue} onChange={(event) => setMaritalStatusValue(event.target.value)}><option value="">Pilih status perkawinan</option><option>Belum Kawin</option><option>Kawin</option><option>Cerai Hidup</option><option>Cerai Mati</option></select></label><div className="kyc-form-grid"><label>Kecamatan<input name="kecamatan" value={districtValue} onChange={(event) => setDistrictValue(event.target.value)} maxLength="60" placeholder="Kecamatan"/></label><label>Alamat sesuai identitas<input name="alamat" value={addressValue} onChange={(event) => setAddressValue(event.target.value)} maxLength="255" placeholder="Jalan, desa, atau dusun"/></label></div></div><div className="kyc-wizard-actions"><button className="button button-quiet" type="button" onClick={() => setKycStep(1)}>Kembali</button><button className="button button-primary" type="button" disabled={!ocrComplete} onClick={continueFromOcr}>Konfirmasi data & lanjutkan</button></div></section>}
-      {kycStep === 3 && <section className="kyc-section kyc-step-panel"><div className="kyc-section-heading"><span>03</span><div><b>Selfie dan tantangan gerak</b><small>Ikuti arah tolehan di layar. Selfie akan diambil otomatis setelah gerakan terdeteksi.</small></div></div><div className="kyc-selfie-intro"><i className="fa-solid fa-face-smile-beam"/><b>Siapkan wajah di tempat terang</b><span>Lepas kacamata hitam dan pastikan hanya wajah Anda yang terlihat.</span></div><div className="kyc-wizard-actions"><button className="button button-quiet" type="button" onClick={() => setKycStep(2)}>Kembali ke OCR</button><button className="button button-primary" type="button" onClick={() => {setMessage('');setCameraMode('selfie')}}>Mulai selfie</button></div>{cameraMode === 'selfie' && <KycCamera mode="selfie" onClose={() => setCameraMode('')} onCapture={onCameraCapture}/>}</section>}
-      {kycStep === 4 && <section className="kyc-section kyc-step-panel"><div className="kyc-section-heading"><span>04</span><div><b>Pencocokan dan kirim</b><small>Pastikan kedua foto benar sebelum menjalankan pencocokan wajah.</small></div></div><div className="kyc-review-photos"><figure><img src={ktpPreview} alt="e-KTP"/><figcaption>Foto e-KTP</figcaption></figure><figure><img src={selfiePreview} alt="Selfie"/><figcaption>Selfie · gerakan terdeteksi</figcaption></figure></div><button className="button button-quiet kyc-compare-button" type="button" disabled={matching} onClick={compareFaces}>{matching ? <><i className="fa-solid fa-spinner fa-spin"/> Mencocokkan wajah…</> : <><i className="fa-solid fa-face-viewfinder"/> {score === null ? 'Cocokkan wajah untuk melanjutkan' : 'Ulangi pencocokan'}</>}</button>{score !== null && <div className={score > 0 ? 'kyc-score-result is-match' : 'kyc-score-result is-no-match'}><i className={score > 0 ? 'fa-solid fa-circle-check' : 'fa-solid fa-circle-exclamation'}/><span>Indikator kecocokan <b>{score}%</b><small>{score > 0 ? 'Tahap pencocokan selesai. Hasil tetap ditinjau admin.' : 'Belum cocok. Ambil ulang foto yang lebih jelas untuk mencoba lagi.'}</small></span></div>}<div className="kyc-wizard-actions"><button className="button button-quiet" type="button" onClick={() => {setKycStep(3);setSelfieFile(null);setSelfiePreview('');setLivenessPassed(false);setScore(null)}}>Ambil ulang selfie</button><button className="button button-primary" type="submit" disabled={busy || matching || score === null || score <= 0}>{busy ? 'Mengirim pengajuan…' : status === 'ditolak' ? 'Kirim ulang e-KYC' : 'Kirim untuk ditinjau'}</button></div>{score > 0 && <label className="kyc-consent"><input type="checkbox" name="kyc_consent" required/><span>Saya setuju foto e-KTP dan selfie dikirim serta diproses untuk verifikasi. Saya telah memeriksa data OCR.</span></label>}<p className="kyc-privacy-note"><i className="fa-solid fa-lock"/> Foto akan dikirim ke server bersama pengajuan dan ditinjau admin.</p></section>}    </form>}
+      {kycStep === 2 && <section className="kyc-section kyc-step-panel"><div className="kyc-section-heading"><span>02</span><div><b>OCR dan konfirmasi data</b><small>Periksa hasil baca dan koreksi agar sama persis dengan e-KTP.</small></div></div><div className={ocrComplete ? 'kyc-ocr-result is-complete' : 'kyc-ocr-result is-pending'}><b><i className={ocrComplete ? 'fa-solid fa-circle-check' : 'fa-solid fa-circle-exclamation'}/> {ocrComplete ? 'Pembacaan selesai' : 'OCR belum selesai'}</b><p>{ocrStatus || 'Hasil OCR hanya saran. Anda tetap dapat mengisi atau memperbaiki data secara manual.'}</p>{ocrText && <details><summary>Lihat teks OCR asli</summary><pre>{ocrText}</pre></details>}{!ocrComplete && ktpFile && <button className="small-button" type="button" onClick={() => processKtpOcr(ktpFile)}>Ulangi pembacaan OCR</button>}</div><div className="kyc-data-fields"><label>NIK <small>16 digit</small><input name="nik" inputMode="numeric" pattern="[0-9]{16}" maxLength="16" value={nikValue} onChange={(event) => setNikValue(event.target.value.replace(/\D/g, '').slice(0,16))}/></label><label>Nama lengkap<input name="full_name" value={nameValue} onChange={(event) => setNameValue(event.target.value)} maxLength="120" autoComplete="name"/></label><label>Nomor WhatsApp<input name="phone" type="tel" value={phoneValue} onChange={(event) => setPhoneValue(event.target.value)} maxLength="20" autoComplete="tel"/></label><div className="kyc-form-grid"><label>Tempat lahir<input name="birth_place" value={birthPlaceValue} onChange={(event) => setBirthPlaceValue(event.target.value)} maxLength="80"/></label><label>Tanggal lahir<input name="birth_date" type="date" value={birthDateValue} onChange={(event) => setBirthDateValue(event.target.value)}/></label></div><label>Status perkawinan<select name="marital_status" value={maritalStatusValue} onChange={(event) => setMaritalStatusValue(event.target.value)}><option value="">Pilih status perkawinan</option><option>Belum Kawin</option><option>Kawin</option><option>Cerai Hidup</option><option>Cerai Mati</option></select></label><div className="kyc-form-grid"><label>Kecamatan<input name="kecamatan" value={districtValue} onChange={(event) => setDistrictValue(event.target.value)} maxLength="60"/></label><label>Alamat sesuai identitas<input name="alamat" value={addressValue} onChange={(event) => setAddressValue(event.target.value)} maxLength="255"/></label></div></div><label className="kyc-consent"><input type="checkbox" checked={consented} onChange={(event) => setConsented(event.target.checked)}/><span>Saya setuju data e-KTP dan foto selfie diproses untuk verifikasi identitas.</span></label><div className="kyc-wizard-actions"><button className="button button-quiet" type="button" onClick={() => setKycStep(1)}>Kembali</button><button className="button button-primary" type="button" disabled={busy} onClick={continueFromOcr}>{busy ? 'Menyimpan...' : 'Simpan data & lanjutkan'}</button></div></section>}
+      {kycStep === 3 && <section className="kyc-section kyc-step-panel"><div className="kyc-section-heading"><span>03</span><div><b>Verifikasi wajah</b><small>Paskan wajah, kedip sekali, lalu diam. Foto diambil otomatis setelah hitung mundur 3-2-1.</small></div></div><div className="kyc-selfie-intro"><i className="fa-solid fa-face-smile-beam"/><b>Siapkan wajah di tempat terang</b><span>Lepas kacamata hitam dan pastikan hanya wajah Anda yang terlihat.</span></div><div className="kyc-wizard-actions"><button className="button button-quiet" type="button" onClick={() => setKycStep(2)}>Kembali ke data</button><button className="button button-primary" type="button" onClick={() => {setMessage('');setCameraMode('selfie')}}>Mulai verifikasi wajah</button></div>{cameraMode === 'selfie' && <KycCamera mode="selfie" onClose={() => setCameraMode('')} onCapture={onCameraCapture}/>}</section>}
+      {kycStep === 4 && <section className="kyc-section kyc-step-panel"><div className="kyc-section-heading"><span>04</span><div><b>{status === 'menunggu' ? 'Pengajuan terkirim' : 'Foto selfie siap dikirim'}</b><small>Skor wajah tidak menghentikan pengajuan. Admin akan memeriksa foto dan data Anda.</small></div></div><div className="kyc-review-photos"><figure><img src={ktpPreview} alt="e-KTP"/><figcaption>Foto e-KTP tersimpan</figcaption></figure><figure>{selfiePreview ? <img src={selfiePreview} alt="Selfie verifikasi"/> : <div className="kyc-capture-placeholder">Selfie tersimpan di server</div>}<figcaption>Selfie langsung dari kamera</figcaption></figure></div>{status !== 'menunggu' && <div className="kyc-wizard-actions"><button className="button button-quiet" type="button" onClick={() => {setKycStep(3);setSelfieFile(null);setSelfiePreview('');setLivenessPassed(false)}}>Ambil ulang selfie</button><button className="button button-primary" type="button" disabled={busy || !selfieFile} onClick={() => selfieFile && onCameraCapture(selfieFile, 'selfie', true)}>{busy ? 'Mengirim...' : 'Kirim ulang selfie'}</button></div>}<p className="kyc-privacy-note"><i className="fa-solid fa-lock"/> Foto dan data disimpan untuk pemeriksaan admin dalam waktu kurang dari 24 jam.</p></section>}
+    </form>}
     {message && <p className="notice-box" role="status">{message}</p>}
   </section></main></SiteShell>;
 }
@@ -1424,23 +1615,51 @@ function CookieConsent() {
 }
 
 function App() {
-  const params = new URLSearchParams(window.location.search);
+  const [route, setRoute] = useState(() => `${window.location.pathname}${window.location.search}${window.location.hash}`);
+  useEffect(() => {
+    const syncRoute = () => setRoute(`${window.location.pathname}${window.location.search}${window.location.hash}`);
+    const onInternalLink = (event) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const anchor = event.target.closest?.('a[href]');
+      if (!anchor || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
+      const destination = new URL(anchor.href, window.location.href);
+      if (destination.origin !== window.location.origin) return;
+      const appPaths = new Set([window.location.pathname, new URL(DEV ? '/' : 'index.html', window.location.href).pathname]);
+      if (!appPaths.has(destination.pathname)) return;
+      if (destination.hash && destination.pathname === window.location.pathname && destination.search === window.location.search) return;
+      event.preventDefault();
+      if (destination.href !== window.location.href) window.history.pushState({}, '', destination.href);
+      syncRoute();
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+    document.addEventListener('click', onInternalLink);
+    window.addEventListener('popstate', syncRoute);
+    return () => {
+      document.removeEventListener('click', onInternalLink);
+      window.removeEventListener('popstate', syncRoute);
+    };
+  }, []);
+  const params = new URL(route, window.location.href).searchParams;
   const legacyTab = params.get('tab');
   const view = params.get('view') || ({ beranda: 'home', unit: 'units', promo: 'promos', akun: 'account', 'verifikasi-wa': 'whatsapp', verifikasi: 'kyc', 'bayar-qris': 'qris', bantuan: 'help', admin: 'admin' }[legacyTab] || legacyTab) || 'home';
   useEffect(() => { try { const prefs = JSON.parse(localStorage.getItem('igadget_prefs') || '{}'); document.documentElement.dataset.theme = prefs.theme || 'default'; document.documentElement.style.colorScheme = prefs.theme === 'dark' ? 'dark' : 'light'; document.documentElement.dataset.lang = prefs.lang || 'id'; document.documentElement.dataset.reduceMotion = prefs.compact ? '1' : '0'; document.documentElement.dataset.hidePromoDot = prefs.notif === false ? '1' : '0'; if (typeof window.igadgetApplyLanguage === 'function') window.igadgetApplyLanguage(prefs.lang || 'id'); } catch {} }, []);
-  if (view === 'units') return <CatalogPage />;
-  if (view === 'promos') return <PromosPage />;
-  if (view === 'login') return <AuthPage />;
-  if (view === 'register') return <AuthPage />;
-  if (view === 'booking') return <BookingPage />;
-  if (view === 'bookings') return <BookingsPage />;
-  if (view === 'qris') return <QrisPage />;
-  if (view === 'account') return <AccountPage />;
-  if (view === 'whatsapp') return <WhatsAppPage />;
-  if (view === 'kyc') return <KycPage />;
-  if (view === 'help') return <HelpPage />;
-  if (view === 'admin') return <AdminPage />;
-  return <HomePage />;
+  const page = view === 'units' ? <CatalogPage />
+    : view === 'promos' ? <PromosPage />
+      : view === 'login' || view === 'register' ? <AuthPage />
+        : view === 'booking' ? <BookingPage />
+          : view === 'bookings' ? <BookingsPage />
+            : view === 'qris' ? <QrisPage />
+              : view === 'account' ? <AccountPage />
+                : view === 'whatsapp' ? <WhatsAppPage />
+                  : view === 'kyc' ? <KycPage />
+                    : view === 'help' ? <HelpPage />
+                      : view === 'admin' ? <AdminPage />
+                        : <HomePage />;
+  const isAuthView = view === 'login' || view === 'register';
+  return <>
+    <SiteChrome view={view} visible={!isAuthView} />
+    <React.Fragment key={route}>{page}</React.Fragment>
+  </>;
 }
 
 installLanguageSupport();

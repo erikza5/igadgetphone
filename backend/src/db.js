@@ -34,6 +34,21 @@ export async function withTransaction(task) {
 }
 
 export async function initializeStorage() {
+  await query(`ALTER TABLE catalog_promotions
+    ADD COLUMN IF NOT EXISTS voucher_code varchar(40) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS min_booking_amount bigint NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS max_discount bigint NULL,
+    ADD COLUMN IF NOT EXISTS usage_limit integer NULL,
+    ADD COLUMN IF NOT EXISTS per_user_limit integer NOT NULL DEFAULT 1,
+    ADD COLUMN IF NOT EXISTS eligible_series text[] NOT NULL DEFAULT '{}',
+    ADD COLUMN IF NOT EXISTS first_booking_only boolean NOT NULL DEFAULT false`);
+  await query(`ALTER TABLE booking_bookings
+    ADD COLUMN IF NOT EXISTS bonus_duration_unit varchar(8) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS bonus_duration_value smallint NOT NULL DEFAULT 0`);
+  await query(`CREATE UNIQUE INDEX IF NOT EXISTS catalog_promotions_voucher_code_uq
+    ON catalog_promotions (upper(voucher_code)) WHERE voucher_code <> ''`);
+  await query(`CREATE INDEX IF NOT EXISTS booking_bookings_promo_user_idx
+    ON booking_bookings (promo_id,user_id,status) WHERE promo_id IS NOT NULL`);
   await query(`CREATE TABLE IF NOT EXISTS app_media (
     media_key text PRIMARY KEY,
     owner_id bigint NULL REFERENCES accounts_customers(id) ON DELETE CASCADE,

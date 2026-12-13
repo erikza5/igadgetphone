@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: igadgetphone
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --prefix backend && npm ci --prefix frontend && npm run build --prefix frontend
+    startCommand: npm start --prefix backend
+    healthCheckPath: /api/v2/health/
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false

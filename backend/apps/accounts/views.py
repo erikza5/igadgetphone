@@ -363,7 +363,7 @@ class KycSubmissionView(APIView):
             return Response({"ok": False, "message": "Tanggal lahir hasil OCR tidak valid. Periksa kembali tanggalnya."}, status=400)
         if not consent:
             return Response({"ok": False, "message": "Setujui pemrosesan foto identitas sebelum mengirim pengajuan."}, status=400)
-        if liveness_passed is not True or ocr_completed is not True or score is None or not 0 < score <= 100:
+        if liveness_passed is not True or ocr_completed is not True or score is None or not 0 <= score <= 100:
             return Response({"ok": False, "message": "Selesaikan OCR, tantangan selfie, dan pencocokan wajah terlebih dahulu."}, status=400)
         if len(nik) != 16 or not full_name or not phone or not district or not address:
             return Response({"ok": False, "message": "Lengkapi data e-KTP, kontak, alamat, dan pemeriksaan awal foto."}, status=400)
