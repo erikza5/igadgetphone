@@ -12,6 +12,12 @@
   "theme_color": "#071b3d",
   "icons": [
     {
+      "src": "assets/img/favicon.webp",
+      "sizes": "128x128",
+      "type": "image/webp",
+      "purpose": "any"
+    },
+    {
       "src": "assets/img/logo-light.png",
       "sizes": "any",
       "type": "image/png",
