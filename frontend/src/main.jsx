@@ -533,8 +533,8 @@ function PromosPage() {
             promo.first_booking_only && 'Pelanggan baru',
             promo.eligible_series?.length > 0 && `Seri ${promo.eligible_series.join('/')}`,
           ].filter(Boolean);
-          return <article className="promo-card voucher-promo-card" key={promo.id}>
-            <div className={`voucher-ticket voucher-${promo.promo_type}`}>
+          return <article className="promo-card voucher-promo-card" key={promo.id} style={{ background: 'transparent', border: 0, boxShadow: 'none', padding: 0 }}>
+            <div className={`voucher-ticket voucher-${promo.promo_type}`} style={['shipping', 'discount'].includes(promo.promo_type) ? { backgroundColor: 'transparent', border: 0, outline: 'none', boxShadow: 'none' } : undefined}>
               <div className="voucher-ticket-value"><small>{promo.promo_type === 'shipping' ? 'Voucher' : promo.promo_type === 'bonus' ? 'Bonus' : promo.promo_type === 'discount' ? 'Diskon' : 'Promo'}</small><span className="voucher-value-prefix">{valuePrefix}</span><strong>{valueLabel}</strong>{promo.max_discount && discountIsPercent && <small className="voucher-value-cap">s.d. Rp {new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(promo.max_discount))}</small>}</div>
               <div className="voucher-ticket-info"><b>{promo.title}</b><p>{promo.description}</p>{promo.voucher_code && <code>{promo.voucher_code}</code>}<div className="voucher-ticket-terms">{terms.slice(0, 2).map((term) => <span key={term}>{term}</span>)}</div><small>Berlaku {promoDate(promo.ends_on, 'selama tersedia')}</small></div>
               {['shipping', 'discount', 'bonus'].includes(promo.promo_type) ? <a className="voucher-use-button" href={routeHref('booking', { promo_id: promo.id })}>Pakai</a> : <span className="voucher-use-button is-info">Info</span>}

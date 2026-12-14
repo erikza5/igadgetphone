@@ -818,4 +818,5 @@ html[data-theme="dark"] .voucher-ticket.voucher-discount .voucher-ticket-info>co
 .voucher-ticket-info{min-width:0;padding:9px 5px 9px 10px}
 .voucher-ticket-info>b,.voucher-ticket-info>p{overflow-wrap:anywhere}
 .voucher-use-button{margin-right:8px}
+.voucher-ticket.voucher-discount:before,.voucher-ticket.voucher-discount:after,.voucher-ticket.voucher-shipping:before,.voucher-ticket.voucher-shipping:after{display:none}
 @media(max-width:520px){.voucher-ticket{grid-template-columns:minmax(70px,27%) minmax(0,1fr) 47px;min-height:104px}.voucher-ticket-info{padding:8px 3px 8px 8px}.voucher-use-button{min-width:40px;margin-right:6px;padding:0 4px}}
