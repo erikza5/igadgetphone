@@ -846,4 +846,6 @@ html[data-theme="dark"] .voucher-ticket-terms span:nth-child(n+2),html[data-them
 .promo-list .voucher-promo-card,.promo-list .voucher-promo-card:hover{max-width:760px;border:0!important;outline:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;padding:0!important}
 .voucher-ticket{min-height:0;aspect-ratio:4/1;background-size:100% 100%!important}
 @media(max-width:520px){.voucher-ticket{min-height:96px;aspect-ratio:auto}}
+.promo-list .voucher-promo-card,.promo-list .voucher-promo-card:hover{max-width:900px}
+@media(max-width:520px){.app-page:has(.voucher-tabs){padding-right:8px;padding-left:8px}.voucher-ticket{min-height:104px}}
 @media(max-width:520px){.voucher-ticket{grid-template-columns:minmax(0,29%) minmax(0,1fr) minmax(40px,17%);min-height:88px;aspect-ratio:auto}.voucher-ticket-value{min-width:0;padding:5px 2px}.voucher-ticket-value strong{font-size:clamp(18px,6vw,26px);letter-spacing:-.5px}.voucher-ticket-info{min-width:0;padding:7px 3px 7px 7px}.voucher-ticket-info>b{font-size:clamp(9px,2.8vw,12px)}.voucher-ticket-info>p{font-size:clamp(8px,2.35vw,10px)}.voucher-ticket-terms span,.voucher-ticket-info>small{font-size:7px}.voucher-use-button{min-width:0;width:calc(100% - 5px);min-height:29px;margin:0 2px;padding:0 3px;font-size:8px}}
