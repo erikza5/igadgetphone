@@ -855,3 +855,5 @@ html[data-theme="dark"] .voucher-ticket-terms span:nth-child(n+2),html[data-them
 .voucher-ticket-info>:not(b){display:none!important}
 .voucher-ticket-info>b{min-width:0;width:100%;margin:0!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:520px){.voucher-ticket.voucher-discount,.voucher-ticket.voucher-shipping,html[data-theme="dark"] .voucher-ticket.voucher-discount,html[data-theme="dark"] .voucher-ticket.voucher-shipping{min-height:108px;aspect-ratio:auto}}
+.voucher-ticket-info{padding-left:20px}
+@media(max-width:520px){.voucher-ticket-info{padding-left:14px}}
