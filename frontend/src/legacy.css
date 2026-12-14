@@ -820,7 +820,7 @@ html[data-theme="dark"] .voucher-ticket-info>p,html[data-theme="dark"] .voucher-
 html[data-theme="dark"] .voucher-ticket.voucher-discount .voucher-ticket-value{color:#8bdcff}
 html[data-theme="dark"] .voucher-ticket .voucher-use-button{background:rgba(5,24,45,.92);border-color:#45bbef;color:#8bdcff}
 html[data-theme="dark"] .voucher-ticket-info>code{background:rgba(5,24,45,.92);border-color:#45bbef;color:#8bdcff}
-.voucher-ticket.voucher-discount,.voucher-ticket.voucher-shipping{background-size:contain!important;background-position:center;background-repeat:no-repeat}
+.voucher-ticket.voucher-discount,.voucher-ticket.voucher-shipping,html[data-theme="dark"] .voucher-ticket.voucher-discount,html[data-theme="dark"] .voucher-ticket.voucher-shipping{background-size:contain!important;background-position:center!important;background-repeat:no-repeat!important}
 .promo-list .voucher-promo-card{display:block!important;min-width:0;padding:0!important;overflow:visible!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
 .voucher-ticket.voucher-discount{outline:none!important;border:0!important;box-shadow:none!important;background-color:transparent!important}
 .voucher-ticket{grid-template-columns:minmax(76px,27%) minmax(0,1fr) 50px;min-height:108px;aspect-ratio:auto;filter:none;border:0!important;outline:none!important;box-shadow:none!important}
