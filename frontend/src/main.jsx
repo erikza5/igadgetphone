@@ -36,6 +36,16 @@ const HelpPage = React.lazy(() => import('./pages/help.jsx'));
 const AdminPage = React.lazy(() => import('./pages/admin-route.jsx'));
 const AccountSettingsPage = React.lazy(() => import('./pages/settings.jsx'));
 
+class PageErrorBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { hasError: false }; }
+  static getDerivedStateFromError() { return { hasError: true }; }
+  componentDidCatch(error) { console.error('Halaman gagal dimuat:', error); }
+  render() {
+    if (this.state.hasError) return <main className="flow-page"><section className="flow-card"><h1>Halaman gagal dimuat</h1><p className="flow-lead">Periksa koneksi internet, lalu muat ulang halaman.</p><button className="button button-primary" type="button" onClick={() => window.location.reload()}>Muat ulang</button></section></main>;
+    return this.props.children;
+  }
+}
+
 const DEV = import.meta.env.DEV;
 const routeHref = (view, query = {}) => {
   const url = new URL(DEV ? '/' : 'index.html', window.location.href);
@@ -501,7 +511,7 @@ function App() {
   const hideChrome = isAuthView || view.startsWith('account-');
   return <>
     {!hideChrome && <SiteChrome view={view} hideHeader={view === 'kyc'} />}
-    <React.Suspense fallback={<main className="flow-page"><section className="flow-card"><LoadingState label="Memuat halaman" variant="form" /></section></main>}><React.Fragment key={route}>{page}</React.Fragment></React.Suspense>
+    <PageErrorBoundary key={route}><React.Suspense fallback={<main className="flow-page"><section className="flow-card"><LoadingState label="Memuat halaman" variant="form" /></section></main>}><React.Fragment key={route}>{page}</React.Fragment></React.Suspense></PageErrorBoundary>
   </>;
 }
 

@@ -1015,12 +1015,12 @@ const builtWeb = path.join(projectDir, 'assets/react');
 app.get('/sw.js', (req, res) => res.sendFile(path.join(projectDir, 'sw.js')));
 app.get('/manifest.webmanifest', (req, res) => res.sendFile(path.join(projectDir, 'manifest.webmanifest')));
 app.get('/', async (req, res, next) => {
-  try { await fs.access(path.join(builtWeb, 'app.js')); return res.sendFile(path.join(projectDir, 'index.html')); }
+  try { await fs.access(path.join(builtWeb, 'app.js')); res.set('Cache-Control', 'no-store'); return res.sendFile(path.join(projectDir, 'index.html')); }
   catch { return next(); }
 });
 app.get(/.*/, async (req, res, next) => {
   if (req.path.startsWith('/api/')) return fail(res, 'Rute API tidak ditemukan.', 404);
-  try { await fs.access(path.join(builtWeb, 'app.js')); return res.sendFile(path.join(projectDir, 'index.html')); }
+  try { await fs.access(path.join(builtWeb, 'app.js')); res.set('Cache-Control', 'no-store'); return res.sendFile(path.join(projectDir, 'index.html')); }
   catch { return next(); }
 });
 app.use((error, req, res, next) => {

@@ -8,10 +8,10 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="icon" href="assets/img/favicon.ico?v=20261214" sizes="any" />
-    <link rel="icon" href="assets/img/favicon.webp?v=20261214" type="image/webp" />
-    <link rel="apple-touch-icon" href="assets/img/logo-light.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/assets/img/favicon.ico?v=20261214" sizes="any" />
+    <link rel="icon" href="/assets/img/favicon.webp?v=20261214" type="image/webp" />
+    <link rel="apple-touch-icon" href="/assets/img/logo-light.png" />
     <script>
       try {
         const prefs = JSON.parse(localStorage.getItem('igadget_prefs') || '{}');
@@ -31,11 +31,18 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=block" rel="stylesheet" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-    <link rel="stylesheet" href="assets/react/style.css?v=voucher-apply-button-fit-20261214" />
+    <link rel="stylesheet" href="/assets/react/style.css?v=20261214-refresh-stability" />
+    <style>
+      #app-startup{min-height:55vh;display:grid;place-content:center;justify-items:center;gap:10px;padding:24px;color:#53637a;font:500 13px/1.5 'Plus Jakarta Sans',sans-serif;text-align:center}
+      #app-startup span{width:30px;height:30px;border:3px solid #dceaf7;border-top-color:#168cff;border-radius:50%;animation:app-startup-spin .8s linear infinite}
+      #app-startup b{color:#142743;font-size:15px}#app-startup small{font-size:11px}
+      html[data-theme="dark"] #app-startup{color:#a9bad0}html[data-theme="dark"] #app-startup b{color:#edf5ff}
+      @keyframes app-startup-spin{to{transform:rotate(360deg)}}
+    </style>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="assets/react/app.js?v=voucher-apply-button-fit-20261214"></script>
+    <div id="root"><main id="app-startup" role="status"><span aria-hidden="true"></span><b>iGadget Phone</b><small>Menyiapkan halaman…</small></main></div>
+    <script type="module" src="/assets/react/app.js?v=20261214-refresh-stability"></script>
   </body>
 </html>
 
