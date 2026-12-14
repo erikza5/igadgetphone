@@ -20,7 +20,7 @@ class Customer(models.Model):
 
     full_name = models.CharField(max_length=120)
     username = models.CharField(max_length=60, unique=True)
-    email = models.EmailField(max_length=120, unique=True)
+    email = models.EmailField(max_length=120, unique=True, null=True, blank=True)
     password_hash = models.CharField(max_length=255)
     role = models.CharField(max_length=8, choices=Role.choices, default=Role.CUSTOMER)
     account_status = models.CharField(max_length=12, choices=AccountStatus.choices, default=AccountStatus.ACTIVE)

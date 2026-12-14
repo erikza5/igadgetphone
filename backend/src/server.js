@@ -288,10 +288,15 @@ app.get('/api/v2/auth/me/', auth, (req, res) => send(res, 200, { ok: true, data:
 app.post('/api/v2/auth/login/', async (req, res, next) => {
   try {
     const identifier = String(req.body?.identifier || '').trim(); const password = String(req.body?.password || '');
-    if (!identifier || !password) return fail(res, 'Email/username dan password wajib diisi.');
-    const { rows } = await query('SELECT * FROM accounts_customers WHERE lower(email)=lower($1) OR lower(username)=lower($1) LIMIT 1', [identifier]);
+    if (!identifier || !password) return fail(res, 'Username/nomor WhatsApp dan password wajib diisi.');
+    const phone = normalizePhone(identifier);
+    const { rows } = await query(`SELECT * FROM accounts_customers
+      WHERE lower(username)=lower($1) OR phone=$2 OR lower(email)=lower($1)
+      ORDER BY CASE WHEN lower(username)=lower($1) THEN 0 WHEN lower(email)=lower($1) THEN 1 ELSE 2 END LIMIT 2`, [identifier, phone]);
+    const phoneMatches = rows.filter((row) => row.phone === phone && row.username.toLowerCase() !== identifier.toLowerCase());
+    if (phoneMatches.length > 1) return fail(res, 'Nomor WhatsApp ini terkait dengan lebih dari satu akun. Masuk menggunakan username.', 409);
     const customer = rows[0];
-    if (!customer || !(await verifyPassword(customer.password_hash, password))) return fail(res, 'Email/username atau password tidak cocok.', 401);
+    if (!customer || !(await verifyPassword(customer.password_hash, password))) return fail(res, 'Username/nomor WhatsApp atau password tidak cocok.', 401);
     if (customer.account_status && customer.account_status !== 'active') return fail(res, customer.account_status === 'suspended' ? 'Akun Anda sedang di-suspend.' : 'Akun Anda telah di-banned. Hubungi administrator.', 403);
     setSession(res, customer.id);
     return send(res, 200, { ok: true, data: publicCustomer(customer) });
@@ -300,18 +305,18 @@ app.post('/api/v2/auth/login/', async (req, res, next) => {
 app.post('/api/v2/auth/register/', async (req, res, next) => {
   try {
     const fullName = String(req.body?.full_name || '').trim(); const username = String(req.body?.username || '').trim().toLowerCase();
-    const email = String(req.body?.email || '').trim().toLowerCase(); const password = String(req.body?.password || '');
-    if (!fullName || !username || !email || password.length < 8) return fail(res, 'Lengkapi nama, username, email, dan password minimal 8 karakter.');
-    if (fullName.length > 120 || username.length > 60 || email.length > 120 || password.length > 128) return fail(res, 'Ada kolom yang melebihi batas panjang.');
-    const existing = await query('SELECT id FROM accounts_customers WHERE lower(email)=lower($1) OR lower(username)=lower($2) LIMIT 1', [email, username]);
-    if (existing.rowCount) return fail(res, 'Email atau username sudah terdaftar.', 409);
+    const phone = normalizePhone(req.body?.phone); const password = String(req.body?.password || '');
+    if (!fullName || !username || !/^628\d{7,13}$/.test(phone) || password.length < 8) return fail(res, 'Lengkapi nama, username, nomor WhatsApp Indonesia, dan password minimal 8 karakter.');
+    if (fullName.length > 120 || username.length > 60 || password.length > 128) return fail(res, 'Ada kolom yang melebihi batas panjang.');
+    const existing = await query('SELECT id FROM accounts_customers WHERE lower(username)=lower($1) OR phone=$2 LIMIT 1', [username, phone]);
+    if (existing.rowCount) return fail(res, 'Username atau nomor WhatsApp sudah terdaftar.', 409);
     const hash = await bcrypt.hash(password, 12);
-    const { rows } = await query(`INSERT INTO accounts_customers(full_name,username,email,password_hash,role,account_status,created_at)
-      VALUES($1,$2,$3,$4,'customer','active',now()) RETURNING *`, [fullName, username, email, hash]);
+    const { rows } = await query(`INSERT INTO accounts_customers(full_name,username,email,phone,wa_verified,password_hash,role,account_status,created_at)
+      VALUES($1,$2,NULL,$3,false,$4,'customer','active',now()) RETURNING *`, [fullName, username, phone, hash]);
     setSession(res, rows[0].id);
     await notifyAdmins('customer_new', 'Pelanggan baru mendaftar', `${fullName} membuat akun pelanggan.`, '?view=admin&section=users');
     return send(res, 201, { ok: true, data: publicCustomer(rows[0]) });
-  } catch (error) { if (error.code === '23505') return fail(res, 'Email atau username sudah terdaftar.', 409); return next(error); }
+  } catch (error) { if (error.code === '23505') return fail(res, 'Username atau nomor WhatsApp sudah terdaftar.', 409); return next(error); }
 });
 app.post('/api/v2/auth/logout/', auth, (req, res) => { clearSession(res); return send(res, 200, { ok: true }); });
 
@@ -400,15 +405,16 @@ app.post('/api/v2/notifications/push-subscription/', auth, async (req, res, next
 
 app.patch('/api/v2/auth/profile/', auth, upload.single('profile_photo'), async (req, res, next) => {
   try {
-    const fullName = String(req.body?.full_name || '').trim(); const phone = String(req.body?.phone || '').trim();
-    if (!fullName || fullName.length > 120 || phone.length > 20) return fail(res, 'Nama dan nomor WhatsApp tidak valid.');
-    let profilePhoto = req.user.profile_photo || ''; let waVerified = !!req.user.wa_verified;
-    if (phone && phone !== req.user.phone) waVerified = false;
+    const fullName = String(req.body?.full_name || '').trim();
+    const requestedPhone = req.body?.phone == null ? req.user.phone : normalizePhone(req.body.phone);
+    if (!fullName || fullName.length > 120) return fail(res, 'Nama tidak valid.');
+    if (requestedPhone !== req.user.phone) return fail(res, 'Ganti nomor WhatsApp melalui verifikasi OTP di pengaturan akun.');
+    let profilePhoto = req.user.profile_photo || '';
     if (req.file) {
       const media = await putMedia({ file: req.file, ownerId: req.user.id, kind: 'profile', isPrivate: false, maxBytes: 5 * 1024 * 1024 });
       profilePhoto = media.path;
     }
-    const { rows } = await query('UPDATE accounts_customers SET full_name=$1,phone=$2,wa_verified=$3,profile_photo=$4 WHERE id=$5 RETURNING *', [fullName, phone, waVerified, profilePhoto, req.user.id]);
+    const { rows } = await query('UPDATE accounts_customers SET full_name=$1,profile_photo=$2 WHERE id=$3 RETURNING *', [fullName, profilePhoto, req.user.id]);
     return send(res, 200, { ok: true, data: publicCustomer(rows[0]) });
   } catch (error) { if (error instanceof multer.MulterError || error.message?.startsWith('File ') || error.message?.startsWith('Foto')) return fail(res, error.message); return next(error); }
 });
@@ -419,12 +425,14 @@ app.post('/api/v2/verification/whatsapp/', auth, async (req, res, next) => {
     if (String(req.body?.action || 'send') === 'send') {
       const phone = normalizePhone(req.body?.phone);
       if (!/^628\d{7,13}$/.test(phone)) return fail(res, 'Masukkan nomor WhatsApp Indonesia yang valid.');
+      const phoneOwner = await query('SELECT id FROM accounts_customers WHERE phone=$1 AND id<>$2 LIMIT 1', [phone, req.user.id]);
+      if (phoneOwner.rowCount) return fail(res, 'Nomor WhatsApp ini sudah terhubung ke akun lain.', 409);
       const now = Date.now(); const attempts = otpAttempts.get(req.user.id) || { total: 0, since: now };
       if (now - attempts.since > 3600_000) { attempts.total = 0; attempts.since = now; }
       if (attempts.total >= 5) return fail(res, 'Batas permintaan OTP tercapai. Coba lagi nanti.', 429);
       attempts.total += 1; otpAttempts.set(req.user.id, attempts);
       const code = String(crypto.randomInt(100000, 1000000)); const hash = await bcrypt.hash(code, 10);
-      await query('UPDATE accounts_customers SET wa_verified=false,wa_otp_hash=$1,wa_otp_target=$2,wa_otp_expires=now()+interval \'5 minutes\' WHERE id=$3', [hash, phone, req.user.id]);
+      await query('UPDATE accounts_customers SET wa_otp_hash=$1,wa_otp_target=$2,wa_otp_expires=now()+interval \'5 minutes\' WHERE id=$3', [hash, phone, req.user.id]);
       const gateway = process.env.WA_GATEWAY_URL; const token = process.env.WA_GATEWAY_TOKEN;
       if (gateway && token) {
         try {
@@ -445,7 +453,7 @@ app.post('/api/v2/verification/whatsapp/', auth, async (req, res, next) => {
     const { rows: saved } = await query(`UPDATE accounts_customers SET phone=wa_otp_target,wa_verified=true,wa_otp_hash='',wa_otp_target='',wa_otp_expires=NULL WHERE id=$1 RETURNING *`, [req.user.id]);
     otpAttempts.delete(req.user.id);
     return send(res, 200, { ok: true, wa_number: saved[0].phone, data: publicCustomer(saved[0]) });
-  } catch (error) { return next(error); }
+  } catch (error) { if (error.code === '23505') return fail(res, 'Nomor WhatsApp ini sudah terhubung ke akun lain.', 409); return next(error); }
 });
 
 app.get('/api/v2/verification/kyc/', auth, async (req, res) => {
@@ -475,7 +483,7 @@ app.post('/api/v2/verification/kyc/draft/', auth, upload.fields([{ name: 'ktp_fi
     const file = stage === 'ktp' ? req.files?.ktp_file?.[0] : stage === 'selfie' ? req.files?.selfie_file?.[0] : null;
     const nik = String(data.nik ?? c.nik ?? '').replace(/\D+/g, '');
     const fullName = String(data.full_name ?? c.full_name ?? '').trim();
-    const phone = String(data.phone ?? c.phone ?? '').trim();
+    const phone = normalizePhone(data.phone ?? c.phone ?? '');
     const birthPlace = String(data.birth_place ?? c.birth_place ?? '').trim();
     const birthDate = String(data.birth_date ?? c.birth_date ?? '').trim() || null;
     const maritalStatus = String(data.marital_status ?? c.marital_status ?? '').trim();
@@ -493,6 +501,7 @@ app.post('/api/v2/verification/kyc/draft/', auth, upload.fields([{ name: 'ktp_fi
     }
     if (stage === 'ocr') {
       if (!c.ktp_file) return fail(res, 'Simpan foto e-KTP terlebih dahulu.');
+      if (phone !== c.phone) return fail(res, 'Ganti nomor WhatsApp melalui pengaturan akun dan verifikasi OTP terlebih dahulu.');
       const consent = asBool(data.kyc_consent);
       await query(`UPDATE accounts_customers SET full_name=$1,phone=$2,nik=$3,birth_place=$4,birth_date=$5,marital_status=$6,kecamatan=$7,alamat=$8,
         ocr_completed=true,kyc_consent_at=CASE WHEN $9 THEN COALESCE(kyc_consent_at,now()) ELSE kyc_consent_at END WHERE id=$10`,
@@ -528,13 +537,14 @@ app.post('/api/v2/verification/kyc/', auth, upload.fields([{ name: 'ktp_file', m
     if (c.status_kyc === 'menunggu') return fail(res, 'Pengajuan e-KYC Anda sedang ditinjau admin.', 409);
     const data = req.body || {}; const nik = String(data.nik || '').replace(/\D+/g, ''); const fullName = String(data.full_name || '').trim();
     const birthPlace = String(data.birth_place || '').trim(); const birthDate = String(data.birth_date || '').trim() || null;
-    const maritalStatus = String(data.marital_status || '').trim(); const phone = String(data.phone || '').trim();
+    const maritalStatus = String(data.marital_status || '').trim(); const phone = normalizePhone(data.phone || '');
     const district = String(data.kecamatan || '').trim(); const address = String(data.alamat || '').trim();
     const rawScore = String(data.face_score ?? '').trim(); const score = rawScore === '' ? NaN : Number(rawScore); const liveness = asBool(data.liveness_passed); const ocr = asBool(data.ocr_completed);
     if (birthDate && !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return fail(res, 'Tanggal lahir hasil OCR tidak valid. Periksa kembali tanggalnya.');
     if (!asBool(data.kyc_consent)) return fail(res, 'Setujui pemrosesan foto identitas sebelum mengirim pengajuan.');
     if (!liveness || !ocr || !Number.isFinite(score) || score < 0 || score > 100) return fail(res, 'Selesaikan OCR, tantangan selfie, dan pemeriksaan awal wajah terlebih dahulu.');
     if (nik.length !== 16 || !fullName || !phone || !district || !address) return fail(res, 'Lengkapi data e-KTP, kontak, alamat, dan pemeriksaan awal foto.');
+    if (phone !== req.user.phone) return fail(res, 'Ganti nomor WhatsApp melalui pengaturan akun dan verifikasi OTP terlebih dahulu.');
     const ktpFile = req.files?.ktp_file?.[0]; const selfieFile = req.files?.selfie_file?.[0];
     if (!ktpFile || !selfieFile) return fail(res, 'Ambil foto e-KTP dan selfie langsung melalui kamera.');
     const ktp = await putMedia({ file: ktpFile, ownerId: c.id, kind: 'ktp', isPrivate: true });
@@ -985,7 +995,8 @@ async function midtransRequest(url, options = {}) {
   return data;
 }
 async function midtransCharge(orderId, amount, customer) {
-  const data = await midtransRequest(`${midtransBase()}/v2/charge`, { method: 'POST', body: JSON.stringify({ payment_type:'qris',transaction_details:{order_id:orderId,gross_amount:Math.trunc(amount)},customer_details:{first_name:customer.full_name||'Pelanggan',email:customer.email,phone:customer.phone} }) });
+  const customerDetails = { first_name: customer.full_name || 'Pelanggan', phone: customer.phone || undefined, ...(customer.email ? { email: customer.email } : {}) };
+  const data = await midtransRequest(`${midtransBase()}/v2/charge`, { method: 'POST', body: JSON.stringify({ payment_type:'qris',transaction_details:{order_id:orderId,gross_amount:Math.trunc(amount)},customer_details:customerDetails }) });
   if (!['200','201'].includes(String(data.status_code))) throw new Error(data.status_message || 'Midtrans gagal membuat QRIS.');
   return { order_id:data.order_id||orderId,transaction_id:data.transaction_id||'',qr_url:data.actions?.find((action)=>action.name==='generate-qr-code')?.url||'',qr_string:data.qr_string||'',expiry_time:data.expiry_time||'' };
 }

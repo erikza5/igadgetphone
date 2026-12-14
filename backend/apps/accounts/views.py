@@ -89,11 +89,11 @@ class LoginView(APIView):
         identifier = str(request.data.get("identifier", "")).strip()
         password = str(request.data.get("password", ""))
         if not identifier or not password:
-            return Response({"ok": False, "message": "Email/username dan password wajib diisi."}, status=400)
+            return Response({"ok": False, "message": "Username/nomor WhatsApp dan password wajib diisi."}, status=400)
 
-        customer = Customer.objects.filter(Q(email__iexact=identifier) | Q(username__iexact=identifier)).first()
+        customer = Customer.objects.filter(Q(email__iexact=identifier) | Q(username__iexact=identifier) | Q(phone=_normalise_phone(identifier))).first()
         if customer is None or not verify_and_upgrade_password(customer, password):
-            return Response({"ok": False, "message": "Email/username atau password tidak cocok."}, status=401)
+            return Response({"ok": False, "message": "Username/nomor WhatsApp atau password tidak cocok."}, status=401)
         if not customer.is_active:
             message = "Akun Anda sedang di-suspend." if customer.account_status == Customer.AccountStatus.SUSPENDED else "Akun Anda telah di-banned. Hubungi administrator."
             return Response({"ok": False, "message": message}, status=403)
@@ -111,23 +111,25 @@ class RegisterView(APIView):
     def post(self, request):
         full_name = str(request.data.get("full_name", "")).strip()
         username = str(request.data.get("username", "")).strip().lower()
-        email = str(request.data.get("email", "")).strip().lower()
+        phone = _normalise_phone(request.data.get("phone", ""))
         password = str(request.data.get("password", ""))
-        if not full_name or not username or not email or len(password) < 8:
-            return Response({"ok": False, "message": "Lengkapi nama, username, email, dan password minimal 8 karakter."}, status=400)
-        if len(full_name) > 120 or len(username) > 60 or len(email) > 120 or len(password) > 128:
+        if not full_name or not username or not re.fullmatch(r"628\d{7,13}", phone) or len(password) < 8:
+            return Response({"ok": False, "message": "Lengkapi nama, username, nomor WhatsApp Indonesia, dan password minimal 8 karakter."}, status=400)
+        if len(full_name) > 120 or len(username) > 60 or len(password) > 128:
             return Response({"ok": False, "message": "Ada kolom yang melebihi batas panjang."}, status=400)
-        if Customer.objects.filter(Q(email__iexact=email) | Q(username__iexact=username)).exists():
-            return Response({"ok": False, "message": "Email atau username sudah terdaftar."}, status=409)
+        if Customer.objects.filter(Q(username__iexact=username) | Q(phone=phone)).exists():
+            return Response({"ok": False, "message": "Username atau nomor WhatsApp sudah terdaftar."}, status=409)
         try:
             customer = Customer.objects.create(
                 full_name=full_name,
                 username=username,
-                email=email,
+                email=None,
+                phone=phone,
+                wa_verified=False,
                 password_hash=make_password(password),
             )
         except IntegrityError:
-            return Response({"ok": False, "message": "Email atau username sudah terdaftar."}, status=409)
+            return Response({"ok": False, "message": "Username atau nomor WhatsApp sudah terdaftar."}, status=409)
 
         notify_admins("customer_new", "Pelanggan baru mendaftar", f"{customer.full_name} membuat akun pelanggan.", "?view=admin&section=users")
         request.session.cycle_key()
@@ -230,13 +232,12 @@ class ProfileView(APIView):
     def patch(self, request):
         customer = request.user
         full_name = str(request.data.get("full_name", "")).strip()
-        phone = str(request.data.get("phone", "")).strip()
-        if not full_name or len(full_name) > 120 or len(phone) > 20:
-            return Response({"ok": False, "message": "Nama dan nomor WhatsApp tidak valid."}, status=400)
+        phone = _normalise_phone(request.data.get("phone", customer.phone))
+        if not full_name or len(full_name) > 120:
+            return Response({"ok": False, "message": "Nama tidak valid."}, status=400)
+        if phone != customer.phone:
+            return Response({"ok": False, "message": "Ganti nomor WhatsApp melalui verifikasi OTP di pengaturan akun."}, status=400)
         customer.full_name = full_name
-        if phone and phone != customer.phone:
-            customer.phone = phone
-            customer.wa_verified = False
         upload = request.FILES.get("profile_photo")
         if upload:
             try:
@@ -244,7 +245,7 @@ class ProfileView(APIView):
             except ValueError as error:
                 return Response({"ok": False, "message": str(error)}, status=400)
             customer.profile_photo = f"assets/uploads/profiles/{filename}"
-        customer.save(update_fields=["full_name", "phone", "wa_verified", "profile_photo"])
+        customer.save(update_fields=["full_name", "profile_photo"])
         return Response({"ok": True, "data": PublicCustomerSerializer(customer).data})
 
 
@@ -260,16 +261,17 @@ class WhatsAppOtpView(APIView):
             phone = _normalise_phone(request.data.get("phone", ""))
             if not re.fullmatch(r"628[0-9]{7,13}", phone):
                 return Response({"ok": False, "message": "Masukkan nomor WhatsApp Indonesia yang valid."}, status=400)
+            if Customer.objects.filter(phone=phone).exclude(pk=customer.pk).exists():
+                return Response({"ok": False, "message": "Nomor WhatsApp ini sudah terhubung ke akun lain."}, status=409)
             throttle_key = f"wa-otp:{customer.pk}"
             attempts = safe_get(throttle_key) or 0
             if attempts >= 5:
                 return Response({"ok": False, "message": "Batas permintaan OTP tercapai. Coba lagi nanti."}, status=429)
             code = f"{secrets.randbelow(900000) + 100000}"
-            customer.wa_verified = False
             customer.wa_otp_hash = make_password(code)
             customer.wa_otp_target = phone
             customer.wa_otp_expires = timezone.now() + timedelta(minutes=5)
-            customer.save(update_fields=["wa_verified", "wa_otp_hash", "wa_otp_target", "wa_otp_expires"])
+            customer.save(update_fields=["wa_otp_hash", "wa_otp_target", "wa_otp_expires"])
             safe_set(throttle_key, attempts + 1, timeout=3600)
             gateway = settings.WA_GATEWAY_URL
             token = settings.WA_GATEWAY_TOKEN
@@ -345,7 +347,7 @@ class KycSubmissionView(APIView):
         birth_date_raw = str(request.data.get("birth_date", "")).strip()
         marital_status = str(request.data.get("marital_status", "")).strip()
         consent = str(request.data.get("kyc_consent", "")).lower() in ("on", "true", "1")
-        phone = str(request.data.get("phone", "")).strip()
+        phone = _normalise_phone(request.data.get("phone", ""))
         district = str(request.data.get("kecamatan", "")).strip()
         address = str(request.data.get("alamat", "")).strip()
         raw_score = request.data.get("face_score", "")
@@ -367,6 +369,8 @@ class KycSubmissionView(APIView):
             return Response({"ok": False, "message": "Selesaikan OCR, tantangan selfie, dan pencocokan wajah terlebih dahulu."}, status=400)
         if len(nik) != 16 or not full_name or not phone or not district or not address:
             return Response({"ok": False, "message": "Lengkapi data e-KTP, kontak, alamat, dan pemeriksaan awal foto."}, status=400)
+        if phone != customer.phone:
+            return Response({"ok": False, "message": "Ganti nomor WhatsApp melalui pengaturan akun dan verifikasi OTP terlebih dahulu."}, status=400)
         base = settings.BASE_DIR / "private_media" / "kyc" / str(customer.pk)
         saved = []
         try:
@@ -379,9 +383,6 @@ class KycSubmissionView(APIView):
                 path.unlink(missing_ok=True)
             return Response({"ok": False, "message": str(error)}, status=400)
         customer.full_name = full_name
-        if phone != customer.phone:
-            customer.wa_verified = False
-        customer.phone = phone
         customer.nik = nik
         customer.birth_place = birth_place
         customer.birth_date = birth_date
@@ -398,7 +399,7 @@ class KycSubmissionView(APIView):
         # be made by an admin after reviewing the private documents.
         customer.status_kyc = Customer.KycStatus.REVIEW
         customer.catatan_kyc = ""
-        customer.save(update_fields=["full_name", "phone", "nik", "birth_place", "birth_date", "marital_status", "kecamatan", "alamat", "ktp_file", "selfie_file", "face_score", "liveness_passed", "ocr_completed", "kyc_consent_at", "status_kyc", "catatan_kyc"])
+        customer.save(update_fields=["full_name", "nik", "birth_place", "birth_date", "marital_status", "kecamatan", "alamat", "ktp_file", "selfie_file", "face_score", "liveness_passed", "ocr_completed", "kyc_consent_at", "status_kyc", "catatan_kyc"])
         if customer.status_kyc == Customer.KycStatus.REVIEW:
             notify_admins("kyc_review", "Pengajuan e-KYC menunggu", f"{customer.full_name} mengirim dokumen e-KYC untuk ditinjau.", "?view=admin&section=users&users_view=kyc")
         return Response({"ok": True, "message": "Dokumen e-KYC berhasil dikirim dan sedang menunggu pemeriksaan admin.", "data": PublicCustomerSerializer(customer).data})
