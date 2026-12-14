@@ -533,7 +533,7 @@ function PromosPage() {
             promo.first_booking_only && 'Pelanggan baru',
             promo.eligible_series?.length > 0 && `Seri ${promo.eligible_series.join('/')}`,
           ].filter(Boolean);
-          return <article className="promo-card" key={promo.id}>
+          return <article className="promo-card voucher-promo-card" key={promo.id}>
             <div className={`voucher-ticket voucher-${promo.promo_type}`}>
               <div className="voucher-ticket-value"><small>{promo.promo_type === 'shipping' ? 'Voucher' : promo.promo_type === 'bonus' ? 'Bonus' : promo.promo_type === 'discount' ? 'Diskon' : 'Promo'}</small><span className="voucher-value-prefix">{valuePrefix}</span><strong>{valueLabel}</strong>{promo.max_discount && discountIsPercent && <small className="voucher-value-cap">s.d. Rp {new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(promo.max_discount))}</small>}</div>
               <div className="voucher-ticket-info"><b>{promo.title}</b><p>{promo.description}</p>{promo.voucher_code && <code>{promo.voucher_code}</code>}<div className="voucher-ticket-terms">{terms.slice(0, 2).map((term) => <span key={term}>{term}</span>)}</div><small>Berlaku {promoDate(promo.ends_on, 'selama tersedia')}</small></div>
