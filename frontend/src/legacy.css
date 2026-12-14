@@ -862,3 +862,5 @@ html[data-theme="dark"] .voucher-ticket-terms span:nth-child(n+2),html[data-them
 .voucher-ticket-value{left:16px}
 @media(max-width:520px){.voucher-ticket-value{left:15px}}
 @media(max-width:520px){.app-page:has(.voucher-tabs)>.page-heading{padding-left:10px}}
+.voucher-ticket .voucher-use-button{width:42px;min-width:42px;min-height:30px;margin:0;justify-self:start;position:relative;left:-3px;padding:0 4px;font-size:9px}
+@media(max-width:520px){.voucher-ticket .voucher-use-button{width:34px;min-width:34px;min-height:25px;padding:0 2px;font-size:7px;left:-3px}}
