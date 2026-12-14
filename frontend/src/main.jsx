@@ -180,7 +180,7 @@ function AdminSessionProvider({ children }) {
   return <AdminSessionContext.Provider value={session}>{children}</AdminSessionContext.Provider>;
 }
 
-function SiteChrome({ view = 'home', isAdmin = false, visible = true }) {
+function SiteChrome({ view = 'home', isAdmin = false, visible = true, hideHeader = false }) {
   const session = useContext(AdminSessionContext);
   const sessionIsAdmin = session.isAdmin;
   const customer = session.customer;
@@ -195,10 +195,10 @@ function SiteChrome({ view = 'home', isAdmin = false, visible = true }) {
     : view === 'booking' || view === 'bookings' ? 'booking' : view === 'account' || view === 'login' || view === 'register' ? 'account' : view === 'home' ? 'home' : view;
   const adminNav = [['overview','Ringkasan','fa-grip-vertical'],['bookings','Booking','fa-calendar-check'],['units','Unit','fa-mobile-screen-button'],['promos','Promo','fa-ticket'],['areas','Wilayah','fa-map-location-dot'],['analysis','Analisis','fa-chart-line'],['users','Pengguna','fa-users']];
   return <div className="site-chrome" style={visible ? undefined : { display: 'none' }}>
-    <header className="site-header ig-header">
+    {!hideHeader && <><header className="site-header ig-header">
       <div className="header-inner ig-header-inner"><Brand /><div className="ig-header-actions"><NotificationCenter isAdmin={adminView}/><a className="ig-avatar-link" href={routeHref('account')} aria-label={customer?.full_name ? 'Buka akun ' + customer.full_name : 'Buka akun'}><span className="ig-story-ring"><span className={'ig-avatar-inner ' + (customer?.profile_photo && !avatarFailed ? 'has-photo' : '')}>{customer?.profile_photo && !avatarFailed ? <img src={assetUrl(customer.profile_photo)} alt="" onError={() => setAvatarFailed(true)} /> : <i className="fa-regular fa-user" aria-hidden="true" />}</span></span></a></div></div>
     </header>
-    <div className="ig-header-spacer" aria-hidden="true" />
+    <div className="ig-header-spacer" aria-hidden="true" /></>}
     {adminView ? <nav className="bottom-nav has-admin" aria-label="Navigasi admin">
       {adminNav.map(([section, label, icon]) => <a key={section} className={`bottom-nav-item ${active === section ? 'is-active' : ''}`} href={routeHref('admin', { section })} aria-current={active === section ? 'page' : undefined}><i className={`fa-solid ${icon}`} /><span>{label}</span></a>)}
     </nav> : <nav className="bottom-nav" aria-label="Navigasi utama">
@@ -1579,8 +1579,8 @@ function KycPage() {
     }
     finally { setMatching(false); }
   }
-  if (loading) return <SiteShell view="account"><main className="flow-page"><LoadingState label="Memuat verifikasi identitas" variant="form" /></main></SiteShell>;
-  if (!customer) return <SiteShell view="account"><main className="flow-page"><section className="flow-card"><h1>Masuk untuk verifikasi identitas.</h1><a className="button button-dark" href={routeHref('login')}>Masuk</a><p>{message}</p></section></main></SiteShell>;
+  if (loading) return <SiteShell view="account"><main className="flow-page kyc-page"><a className="kyc-back-link" href={routeHref('booking')}><i className="fa-solid fa-arrow-left"/>Kembali ke Booking</a><LoadingState label="Memuat verifikasi identitas" variant="form" /></main></SiteShell>;
+  if (!customer) return <SiteShell view="account"><main className="flow-page kyc-page"><a className="kyc-back-link" href={routeHref('booking')}><i className="fa-solid fa-arrow-left"/>Kembali ke Booking</a><section className="flow-card"><h1>Masuk untuk verifikasi identitas.</h1><a className="button button-dark" href={routeHref('login')}>Masuk</a><p>{message}</p></section></main></SiteShell>;
   const status = kyc?.status_kyc || customer.status_kyc || 'belum';
   const canSubmit = status === 'belum' || status === 'ditolak';
   const statusCopy = status === 'terverifikasi'
@@ -1591,7 +1591,7 @@ function KycPage() {
         ? ['Perlu diperbaiki', kyc?.catatan_kyc || 'Periksa kembali data dan foto, lalu kirim ulang pengajuan.']
         : ['Belum diverifikasi', 'Foto e-KTP dan selfie diambil langsung dari kamera. Hasil OCR dapat keliru, jadi periksa kembali datanya.'];
   const verifyStep = kycStep;
-  return <SiteShell view="account"><main className="flow-page kyc-page"><section className="flow-card kyc-card">
+  return <SiteShell view="account"><main className="flow-page kyc-page"><a className="kyc-back-link" href={routeHref('booking')}><i className="fa-solid fa-arrow-left"/>Kembali ke Booking</a><section className="flow-card kyc-card">
     {!canSubmit && <div className={'kyc-status-card is-' + status}><span className="kyc-status-icon"><i className={'fa-solid ' + (status === 'terverifikasi' ? 'fa-circle-check' : status === 'ditolak' ? 'fa-circle-exclamation' : 'fa-clock')}/></span><div><b>{statusCopy[0]}</b><p>{statusCopy[1]}</p></div></div>}
     {canSubmit && <ol className="kyc-progress" aria-label="Tahapan verifikasi"><li className={verifyStep > 1 ? 'is-done' : 'is-active'}><span>{verifyStep > 1 ? <i className="fa-solid fa-check"/> : '1'}</span><b>Foto e-KTP</b></li><li className={verifyStep > 2 ? 'is-done' : verifyStep === 2 ? 'is-active' : ''}><span>{verifyStep > 2 ? <i className="fa-solid fa-check"/> : '2'}</span><b>OCR</b></li><li className={verifyStep > 3 ? 'is-done' : verifyStep === 3 ? 'is-active' : ''}><span>{verifyStep > 3 ? <i className="fa-solid fa-check"/> : '3'}</span><b>Selfie</b></li><li className={verifyStep > 4 ? 'is-done' : verifyStep === 4 ? 'is-active' : ''}><span>{verifyStep > 4 ? <i className="fa-solid fa-check"/> : '4'}</span><b>Terkirim</b></li></ol>}
     {canSubmit && <form className="flow-form kyc-form" onSubmit={(event) => event.preventDefault()} encType="multipart/form-data" noValidate>
@@ -1681,7 +1681,7 @@ function App() {
                         : <HomePage />;
   const isAuthView = view === 'login' || view === 'register';
   return <>
-    <SiteChrome view={view} visible={!isAuthView} />
+    <SiteChrome view={view} visible={!isAuthView} hideHeader={view === 'kyc'} />
     <React.Fragment key={route}>{page}</React.Fragment>
   </>;
 }
