@@ -859,5 +859,5 @@ html[data-theme="dark"] .voucher-ticket-terms span:nth-child(n+2),html[data-them
 @media(max-width:520px){.voucher-ticket-info{padding-left:14px}}
 .voucher-ticket-info{padding-left:34px!important}
 @media(max-width:520px){.voucher-ticket-info{padding-left:28px!important}}
-.voucher-ticket-value{left:8px}
-@media(max-width:520px){.voucher-ticket-value{left:7px}}
+.voucher-ticket-value{left:12px}
+@media(max-width:520px){.voucher-ticket-value{left:11px}}
