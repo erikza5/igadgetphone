@@ -33,4 +33,11 @@ html[data-theme="dark"] .kyc-capture-preview,html[data-theme="dark"] .kyc-selfie
 .kyc-card{padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
 .kyc-card-top{margin:0 0 16px;padding:0 0 12px;border-bottom:1px solid var(--line)}
 @media(max-width:580px){.kyc-card-top{margin:0 0 14px;padding:0 0 10px}}
+body:has(.kyc-page){min-width:0}
+.flow-page.kyc-page{width:100%;min-width:0;box-sizing:border-box;padding-right:14px;padding-left:14px}
+.kyc-card-top{display:grid;grid-template-columns:auto minmax(0,1fr);min-width:0;gap:10px}
+.kyc-card-top>.kyc-back-link{min-width:0;white-space:nowrap}
+.kyc-card-title{min-width:0;overflow:hidden}
+.kyc-card-title>b,.kyc-card-title>small{max-width:100%;overflow-wrap:anywhere}
+@media(max-width:580px){.flow-page.kyc-page{padding-right:12px;padding-left:12px}}
 .kyc-back-link{width:max-content;max-width:100%;min-height:42px;display:inline-flex;align-items:center;gap:9px;margin:0 0 14px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface,#fff);color:var(--ink);font-size:12px;font-weight:800;text-decoration:none;box-shadow:0 4px 14px rgba(20,54,96,.06)}.kyc-back-link i{color:#168cff}.kyc-back-link:focus-visible{outline:2px solid #168cff;outline-offset:3px}html[data-theme="dark"] .kyc-back-link{background:var(--surface);box-shadow:0 4px 14px rgba(0,0,0,.18)}
