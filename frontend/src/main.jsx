@@ -11,6 +11,7 @@ import './auth.css';
 import './kyc-camera.css';
 import './dark-surfaces.css';
 import './home-carousel.css';
+import './account-settings.css';
 import { installLanguageSupport } from './i18n.js';
 import logoLight from '../../assets/img/logo-light.png';
 import logoDark from '../../assets/img/logo-dark.png';
@@ -33,6 +34,7 @@ const WhatsAppPage = React.lazy(() => import('./pages/whatsapp.jsx'));
 const KycPage = React.lazy(() => import('./pages/kyc.jsx'));
 const HelpPage = React.lazy(() => import('./pages/help.jsx'));
 const AdminPage = React.lazy(() => import('./pages/admin-route.jsx'));
+const AccountSettingsPage = React.lazy(() => import('./pages/settings.jsx'));
 
 const DEV = import.meta.env.DEV;
 const routeHref = (view, query = {}) => {
@@ -493,10 +495,12 @@ function App() {
                   : view === 'kyc' ? <KycPage />
                     : view === 'help' ? <HelpPage />
                       : view === 'admin' ? <AdminPage />
+                        : ['account-info', 'account-contact', 'account-security', 'account-preferences', 'account-more'].includes(view) ? <AccountSettingsPage />
                         : <HomePage />;
   const isAuthView = view === 'login' || view === 'register';
+  const hideChrome = isAuthView || view.startsWith('account-');
   return <>
-    <SiteChrome view={view} visible={!isAuthView} hideHeader={view === 'kyc'} />
+    {!hideChrome && <SiteChrome view={view} hideHeader={view === 'kyc'} />}
     <React.Suspense fallback={<main className="flow-page"><section className="flow-card"><LoadingState label="Memuat halaman" variant="form" /></section></main>}><React.Fragment key={route}>{page}</React.Fragment></React.Suspense>
   </>;
 }

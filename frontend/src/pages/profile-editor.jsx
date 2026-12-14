@@ -1,0 +1,76 @@
+import * as runtime from '../main.jsx';
+const { React, useState, authApi, assetUrl } = runtime;
+
+export default function ProfileEditor({ customer, onSave, section = 'all' }) {
+  const [profileMessage, setProfileMessage] = useState('');
+  const [phoneMessage, setPhoneMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(customer.profile_photo ? assetUrl(customer.profile_photo) : '');
+  const [fileLabel, setFileLabel] = useState('Klik untuk memilih foto (JPG, PNG, atau WebP)');
+  const [changePhoneOpen, setChangePhoneOpen] = useState(false);
+  const [newPhone, setNewPhone] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [devOtp, setDevOtp] = useState('');
+  const [otpBusy, setOtpBusy] = useState(false);
+  function previewFile(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setFileLabel(`Foto baru siap disimpan (${file.name}). Klik "Simpan perubahan".`);
+    const reader = new FileReader();
+    reader.onload = () => setPreview(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  }
+  async function submit(event) {
+    event.preventDefault(); setBusy(true); setProfileMessage('');
+    try {
+      const result = await authApi.updateProfile(new FormData(event.currentTarget));
+      onSave(result.data);
+      if (result.data.profile_photo) { setPreview(assetUrl(result.data.profile_photo)); setFileLabel('Foto profil tersimpan.'); }
+      setProfileMessage('Profil tersimpan.');
+    } catch (error) { setProfileMessage(error.message); }
+    finally { setBusy(false); }
+  }
+  async function sendPhoneCode(event) {
+    event.preventDefault(); setOtpBusy(true); setPhoneMessage('');
+    try {
+      const result = await authApi.sendOtp(newPhone);
+      setOtpSent(true); setDevOtp(result.dev_otp || ''); setPhoneMessage(result.message);
+    } catch (error) { setPhoneMessage(error.message); }
+    finally { setOtpBusy(false); }
+  }
+  async function verifyPhoneCode(event) {
+    event.preventDefault(); setOtpBusy(true); setPhoneMessage('');
+    try {
+      const result = await authApi.verifyOtp(otp);
+      onSave(result.data); setNewPhone(''); setOtp(''); setOtpSent(false); setDevOtp(''); setChangePhoneOpen(false);
+      setPhoneMessage('Nomor WhatsApp berhasil disimpan dan diverifikasi.');
+    } catch (error) { setPhoneMessage(error.message); }
+    finally { setOtpBusy(false); }
+  }
+  return <>
+    {section !== 'contact' && <form className="form-card account-form-card" onSubmit={submit} encType="multipart/form-data">
+      <span className="account-card-icon"><i className="fa-regular fa-id-card" /></span><h2>Informasi pribadi</h2><p>Perbarui nama dan foto profil akun Anda.</p>
+      <label className="profile-upload-card" htmlFor="profilePhotoUpload"><input id="profilePhotoUpload" className="profile-photo-input-hidden" type="file" name="profile_photo" accept="image/jpeg,image/png,image/webp" onChange={previewFile} /><span className="profile-upload-avatar-wrap">{preview ? <img className="profile-photo-preview" src={preview} alt="Foto profil Anda" /> : <span className="profile-photo-preview profile-photo-placeholder"><i className="fa-regular fa-user" /></span>}<span className="profile-avatar-badge" aria-hidden="true"><i className="fa-solid fa-camera" /></span></span><span className="profile-upload-info"><b>Ubah Foto Profil</b><small>{fileLabel}</small><span className="profile-upload-cta"><i className="fa-solid fa-cloud-arrow-up" /> Pilih Foto Baru</span></span></label>
+      <label>Nama lengkap<input name="full_name" defaultValue={customer.full_name} required maxLength="120" /></label>
+      <label>Username<input value={customer.username} disabled readOnly /></label>
+      {customer.role !== 'admin' && <label>Nomor WhatsApp<input value={customer.phone || 'Belum ditambahkan'} disabled readOnly /></label>}
+      {profileMessage && <p className={profileMessage === 'Profil tersimpan.' ? 'notice notice-success' : 'form-error'} role="status">{profileMessage}</p>}
+      <button className="button button-primary" disabled={busy}>{busy ? 'Menyimpan...' : 'Simpan perubahan'}</button>
+    </form>}
+    {section !== 'profile' && customer.role !== 'admin' && <section className="form-card account-form-card account-wa-change-card">
+      <span className="account-card-icon light"><i className="fa-brands fa-whatsapp" /></span><h2>Nomor WhatsApp</h2>
+      <p>{customer.wa_verified ? 'Nomor saat ini sudah diverifikasi.' : 'Verifikasi nomor WhatsApp untuk mengaktifkan booking.'}</p>
+      <div className="account-wa-current"><span>Nomor terdaftar</span><b>{customer.phone || 'Belum ditambahkan'}</b><small>{customer.wa_verified ? 'Terverifikasi' : 'Belum terverifikasi'}</small></div>
+      {!changePhoneOpen ? <button className="button button-light-blue" type="button" onClick={() => { setChangePhoneOpen(true); setNewPhone(customer.wa_verified ? '' : customer.phone || ''); setPhoneMessage(''); }}>Ganti nomor WhatsApp</button> : <>
+        <form className="flow-form account-wa-change-form" onSubmit={sendPhoneCode}><label>Nomor WhatsApp baru<input type="tel" inputMode="tel" autoComplete="tel" required value={newPhone} onChange={(event) => setNewPhone(event.target.value)} placeholder="08xxxxxxxxxx" /></label><button className="button button-primary" disabled={otpBusy}>{otpBusy ? 'Mengirim...' : 'Kirim kode OTP'}</button></form>
+        {otpSent && <form className="flow-form account-wa-change-form" onSubmit={verifyPhoneCode}><label>Kode OTP<input required inputMode="numeric" maxLength="6" value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="6 digit kode" /></label><button className="button button-primary" disabled={otpBusy}>{otpBusy ? 'Memverifikasi...' : 'Verifikasi dan simpan nomor'}</button></form>}
+        {devOtp && <p className="notice-box">Kode simulasi lokal: <b>{devOtp}</b></p>}
+        <button className="button button-quiet" type="button" onClick={() => { setChangePhoneOpen(false); setOtpSent(false); setOtp(''); setDevOtp(''); setPhoneMessage(''); }}>Batal</button>
+      </>}
+      {phoneMessage && <p className={phoneMessage.includes('berhasil') ? 'notice notice-success' : 'notice-box'} role="status">{phoneMessage}</p>}
+    </section>}
+  </>;
+}
+
+
