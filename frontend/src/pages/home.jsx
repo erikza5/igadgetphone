@@ -1,0 +1,84 @@
+/* Page module loaded on demand by the route. */
+import * as runtime from '../main.jsx';
+const { React, createPortal, createContext, createRoot, useContext, useEffect, useMemo, useRef, useState, adminApi, apiUrl, assetUrl, authApi, bookingApi, getCatalog, notificationApi, paymentApi, rupiah, DialogProvider, useAppDialog, installLanguageSupport, logoLight, logoDark, ktpExampleWrong, ktpExampleCorrect, homeBanner, homeBannerTwo, homeBannerThree, heroFrames, CustomSelect, DisclosureMotion, Brand, AdminSessionProvider, SiteChrome, SiteShell, NotificationCenter, LoadingState, RentalTimer, booking_status, UnitEditor, PromoEditor, CookieConsent, App, DEV, routeHref, AdminSessionContext } = runtime;
+
+function HomePage() {
+  const [catalog, setCatalog] = useState({ units: [], promos: [] });
+  const [status, setStatus] = useState('loading');
+  const heroRef = useRef(null);
+  const [activeBanner, setActiveBanner] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getCatalog(controller.signal).then((result) => { setCatalog(result); setStatus('ready'); })
+      .catch((error) => { if (error.name !== 'AbortError') setStatus('error'); });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setActiveBanner((current) => (current + 1) % 3), 9000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const image = heroRef.current;
+    if (!image || !heroFrames.length) return undefined;
+    let rafId = 0;
+    const renderFrame = () => {
+      const maxScroll = Math.max(480, Math.min(document.documentElement.scrollHeight - window.innerHeight, 900));
+      const progress = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+      const index = Math.round(progress * (heroFrames.length - 1));
+      if (image.src !== new URL(heroFrames[index], window.location.href).href) image.src = heroFrames[index];
+      rafId = 0;
+    };
+    const onScroll = () => { if (!rafId) rafId = window.requestAnimationFrame(renderFrame); };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    document.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    renderFrame();
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      document.removeEventListener('scroll', onScroll, true);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  return <SiteShell view="home"><main className="page-shell app-page">
+    <div className="home-hero-carousel" aria-label="Promosi iGadget Phone">
+      <div className="home-hero-track" style={{ transform: `translate3d(-${activeBanner * 100}%, 0, 0)` }}>
+        <a className="home-hero-banner" href={routeHref('units')} aria-label="Jelajahi unit iPhone">
+          <img className="home-hero-banner-image" src={homeBanner} alt="Rental iPhone Sumenep — Sewa iPhone Impian Tanpa Ribet. Jelajahi Unit." width="2688" height="1512" fetchPriority="high" decoding="async" />
+          <img ref={heroRef} className="home-hero-product-webp" src={heroFrames[0]} alt="" aria-hidden="true" />
+        </a>
+        <a className="home-hero-banner" href={routeHref('units')} aria-label="Cek jadwal sewa iPhone">
+          <img className="home-hero-banner-image" src={homeBannerTwo} alt="Sewa cepat, unit terjamin. Verifikasi mudah dan pilihan durasi fleksibel di Sumenep." width="1344" height="756" loading="lazy" decoding="async" />
+        </a>
+        <a className="home-hero-banner" href={routeHref('units')} aria-label="Lihat promo dan pilihan unit iPhone">
+          <img className="home-hero-banner-image" src={homeBannerThree} alt="Pilihan rental iPhone iGadget Phone di Sumenep." width="1344" height="756" loading="lazy" decoding="async" />
+        </a>
+      </div>
+      <div className="home-hero-dots" role="group" aria-label="Pilih banner">
+        {[0, 1, 2].map((index) => <button key={index} type="button" className={`home-hero-dot ${activeBanner === index ? 'is-active' : ''}`} aria-label={`Tampilkan banner ${index + 1}`} aria-pressed={activeBanner === index} onClick={() => setActiveBanner(index)} />)}
+      </div>
+    </div>
+    <section className="quick-links" aria-label="Akses cepat">
+      <a className="quick-card" href={routeHref('units')}><span className="quick-icon blue"><i className="fa-solid fa-mobile-screen-button" /></span><span><b>Lihat unit</b><small>{catalog.units.length} model iPhone</small></span><i className="fa-solid fa-chevron-right quick-arrow" /></a>
+      <a className="quick-card" href={routeHref('promos')}><span className="quick-icon violet"><i className="fa-solid fa-ticket" /></span><span><b>Promo</b><small>{catalog.promos.length ? `${catalog.promos.length} promo aktif` : 'Cek penawaran'}</small></span><i className="fa-solid fa-chevron-right quick-arrow" /></a>
+    </section>
+    <section className="content-section" id="unit"><div className="section-heading"><div><p className="eyebrow">PILIHAN UNTUKMU</p><h2>Unit favorit</h2></div><a className="text-link" href={routeHref('units')}>Lihat semua <i className="fa-solid fa-arrow-right" /></a></div>
+      {status === 'loading' && <LoadingState label="Memuat unit favorit" compact />}
+      {status === 'error' && <div className="empty-inline">Katalog belum dapat dimuat. Coba muat ulang halaman.</div>}
+      {status === 'ready' && !catalog.units.length && <div className="empty-inline">Belum ada unit dengan stok tersedia.</div>}
+      {status === 'ready' && catalog.units.length > 0 && <div className="unit-grid">{catalog.units.slice(0, 3).map((unit, index) => <article className="unit-card catalog-unit" key={unit.id}>
+        <div className={`unit-visual ${unit.series === 'Pro' ? 'phone-purple' : ''} ${unit.image_path ? 'has-photo' : ''}`}>{unit.image_path ? <img className="unit-photo" src={assetUrl(unit.image_path)} alt={`Foto ${unit.name}`} loading={index < 2 ? 'eager' : 'lazy'} fetchPriority={index === 0 ? 'high' : 'auto'} decoding="async" /> : <div className="no-unit-photo"><i className="fa-regular fa-image" /><span>Foto belum diunggah</span></div>}<span className="unit-tag">{unit.series || 'iPhone'}</span></div>
+        <div className="unit-details"><div><h3>{unit.name}</h3><p>{[unit.color, unit.storage].filter(Boolean).join(' · ')}</p></div>{Number(unit.available_stock) < 1 && <span className="unit-stock-empty">Stok habis</span>}</div>
+        <div className="unit-price"><div className="unit-price-main"><strong>{unit.rate_1h ? rupiah(unit.rate_1h) : rupiah(unit.daily_rate)}</strong><span>/ {unit.rate_1h ? 'jam' : '24 jam'}</span></div></div>
+        {Number(unit.available_stock) < 1 ? <span className="button button-light-blue unit-cta" aria-disabled="true">Stok habis</span> : <a className="button button-primary unit-cta" href={routeHref('booking', { unit: unit.id })}>Pilih unit <i className="fa-solid fa-arrow-right" /></a>}
+      </article>)}</div>}
+    </section>
+    {catalog.promos.length > 0 && <section className="promo-mini-list" id="promo"><div className="section-heading"><div><p className="eyebrow">PENAWARAN</p><h2>Promo aktif</h2></div><a className="text-link" href={routeHref('promos')}>Lihat promo</a></div>{catalog.promos.slice(0, 2).map((promo) => <article className="promo-strip" key={promo.id}><span className="promo-icon"><i className="fa-solid fa-gift" /></span><div><b>{promo.title}</b><p>{promo.description}</p></div></article>)}</section>}
+    <section className="booking-banner"><span className="booking-symbol"><i className="fa-solid fa-calendar-check" /></span><div><p className="eyebrow">LANGKAH BERIKUTNYA</p><h2>Siap memilih iPhone?</h2><p>Admin akan membantu mengonfirmasi unit, harga, dan jadwal sewa.</p></div><a className="button button-primary" href={routeHref('units')}>Mulai sewa <i className="fa-solid fa-arrow-right" /></a></section>
+  </main></SiteShell>;
+}
+
+
+export default HomePage;
