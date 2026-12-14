@@ -53,7 +53,14 @@ app.use(cors({
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 app.use('/assets/uploads/kyc', (req, res) => fail(res, 'Media tidak ditemukan.', 404));
-app.use('/assets', express.static(path.join(projectDir, 'assets'), { maxAge: isProduction ? '1d' : '1h', fallthrough: true }));
+app.use('/assets', express.static(path.join(projectDir, 'assets'), {
+  maxAge: isProduction ? '1d' : '1h',
+  fallthrough: true,
+  setHeaders(res, filePath) {
+    const relativePath = path.relative(projectDir, filePath).replace(/\\/g, '/');
+    if (relativePath.startsWith('assets/react/')) res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+  },
+}));
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 3 } });
 const csrfNames = ['POST', 'PUT', 'PATCH', 'DELETE'];
