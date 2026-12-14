@@ -1504,7 +1504,15 @@ function KycPage() {
     try {
       if (!ktpSaved) { setMessage('Menyimpan foto e-KTP terlebih dahulu...'); await persistKtpDraft(ktpFile); }
       const data = new FormData(); data.set('stage', 'ocr'); data.set('kyc_consent', 'true'); data.set('nik', nikValue); data.set('full_name', nameValue); data.set('phone', phoneValue); data.set('birth_place', birthPlaceValue); data.set('birth_date', birthDateValue); data.set('marital_status', maritalStatusValue); data.set('kecamatan', districtValue); data.set('alamat', addressValue);
-      const result = await authApi.saveKycDraft(data); setKyc((current) => ({ ...current, ...result.data })); setMessage('Data tersimpan otomatis.'); setKycStep(3);
+      let result;
+      try { result = await authApi.saveKycDraft(data); }
+      catch (error) {
+        if (!/simpan foto e-ktp terlebih dahulu/i.test(error.message)) throw error;
+        setMessage('Foto e-KTP belum terbaca server. Menyimpan ulang sebelum melanjutkan...');
+        await persistKtpDraft(ktpFile);
+        result = await authApi.saveKycDraft(data);
+      }
+      setKyc((current) => ({ ...current, ...result.data })); setMessage('Data tersimpan otomatis.'); setKycStep(3);
     } catch (error) { setMessage(`Data belum tersimpan: ${error.message}`); }
     finally { setBusy(false); }
   }
