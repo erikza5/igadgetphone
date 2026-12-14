@@ -814,7 +814,7 @@ html[data-theme="dark"] .voucher-ticket.voucher-discount .voucher-ticket-info>co
 .voucher-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;overflow:visible;padding:3px 0 9px}
 .voucher-tabs button{min-width:0;padding:0 5px;white-space:normal;line-height:1.2;text-align:center;font-size:10px}
 @media(max-width:520px){.voucher-tabs{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.voucher-tabs button{min-height:36px;padding:0 3px;font-size:clamp(8px,2.5vw,10px)}}
-html[data-theme="dark"] .voucher-ticket.voucher-discount,html[data-theme="dark"] .voucher-ticket.voucher-shipping{background-color:#101a2b!important;color:#e9f4ff}
+html[data-theme="dark"] .voucher-ticket.voucher-discount,html[data-theme="dark"] .voucher-ticket.voucher-shipping{background-color:transparent!important;color:#e9f4ff}
 html[data-theme="dark"] .voucher-ticket-info>b{color:#eff7ff}
 html[data-theme="dark"] .voucher-ticket-info>p,html[data-theme="dark"] .voucher-ticket-info>small,html[data-theme="dark"] .voucher-ticket-terms span{color:#b8cce2}
 html[data-theme="dark"] .voucher-ticket.voucher-discount .voucher-ticket-value{color:#8bdcff}
