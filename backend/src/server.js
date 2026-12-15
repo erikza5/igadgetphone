@@ -508,6 +508,7 @@ app.post('/api/v2/verification/kyc/draft/', auth, upload.fields([{ name: 'ktp_fi
       if (birthDate && !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return fail(res, 'Tanggal lahir e-KTP tidak valid.');
       if (phone !== c.phone) return fail(res, 'Ganti nomor WhatsApp melalui pengaturan akun dan verifikasi OTP terlebih dahulu.');
       const consent = asBool(data.kyc_consent);
+      if (!consent) return fail(res, 'Centang persetujuan sebelum melanjutkan ke verifikasi selfie.');
       await query(`UPDATE accounts_customers SET full_name=$1,phone=$2,nik=$3,birth_place=$4,birth_date=$5,marital_status=$6,kecamatan=$7,alamat=$8,
         ocr_completed=true,kyc_consent_at=CASE WHEN $9 THEN COALESCE(kyc_consent_at,now()) ELSE kyc_consent_at END WHERE id=$10`,
       [fullName, phone, nik, birthPlace, birthDate, maritalStatus, district, address, consent, c.id]);
@@ -517,7 +518,10 @@ app.post('/api/v2/verification/kyc/draft/', auth, upload.fields([{ name: 'ktp_fi
       if (c.status_kyc === 'terverifikasi') return fail(res, 'Akun ini sudah terverifikasi.', 409);
       const livenessPassed = asBool(data.liveness_passed);
       const manualReview = asBool(data.manual_review);
-      if (!c.ktp_file || !asBool(c.ocr_completed) || (!livenessPassed && !manualReview) || !asBool(c.kyc_consent_at)) return fail(res, 'Selesaikan data e-KTP dan persetujuan terlebih dahulu.');
+      if (!c.ktp_file) return fail(res, 'Simpan foto e-KTP terlebih dahulu.');
+      if (!asBool(c.ocr_completed)) return fail(res, 'Simpan data e-KTP terlebih dahulu.');
+      if (!livenessPassed && !manualReview) return fail(res, 'Selesaikan verifikasi wajah terlebih dahulu.');
+      if (!c.kyc_consent_at) return fail(res, 'Centang persetujuan dan simpan data e-KTP sebelum mengirim selfie.');
       if (nik.length !== 16 || !fullName || !phone || !district || !address) return fail(res, 'Lengkapi data e-KTP, kontak, dan alamat terlebih dahulu.');
       if (!file) return fail(res, 'Selfie kamera belum diterima. Ulangi pengiriman foto.');
       const saved = await putMedia({ file, ownerId: c.id, kind: 'selfie', isPrivate: true }); uploadedKey = saved.key;
