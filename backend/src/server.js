@@ -311,8 +311,11 @@ app.post('/api/v2/auth/register/', async (req, res, next) => {
     const existing = await query('SELECT id FROM accounts_customers WHERE lower(username)=lower($1) OR phone=$2 LIMIT 1', [username, phone]);
     if (existing.rowCount) return fail(res, 'Username atau nomor WhatsApp sudah terdaftar.', 409);
     const hash = await bcrypt.hash(password, 12);
-    const { rows } = await query(`INSERT INTO accounts_customers(full_name,username,email,phone,wa_verified,password_hash,role,account_status,created_at)
-      VALUES($1,$2,NULL,$3,false,$4,'customer','active',now()) RETURNING *`, [fullName, username, phone, hash]);
+    const { rows } = await query(`INSERT INTO accounts_customers(
+      full_name,username,email,phone,wa_verified,wa_otp_hash,wa_otp_target,
+      nik,birth_place,marital_status,kecamatan,alamat,ktp_file,selfie_file,
+      status_kyc,catatan_kyc,profile_photo,password_hash,role,account_status,account_status_note,created_at
+    ) VALUES($1,$2,NULL,$3,false,'','','','','','','','','','belum','','',$4,'customer','active','',now()) RETURNING *`, [fullName, username, phone, hash]);
     setSession(res, rows[0].id);
     notifyAdmins('customer_new', 'Pelanggan baru mendaftar', `${fullName} membuat akun pelanggan.`, '?view=admin&section=users')
       .catch((error) => console.error('Pemberitahuan pendaftaran gagal:', error.message));
