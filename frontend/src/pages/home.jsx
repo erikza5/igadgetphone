@@ -6,6 +6,8 @@ function HomePage() {
   const [catalog, setCatalog] = useState({ units: [], promos: [] });
   const [status, setStatus] = useState('loading');
   const heroRef = useRef(null);
+  const swipeStart = useRef(null);
+  const suppressSwipeClick = useRef(false);
   const [activeBanner, setActiveBanner] = useState(0);
 
   useEffect(() => {
@@ -43,7 +45,7 @@ function HomePage() {
   }, []);
 
   return <SiteShell view="home"><main className="page-shell app-page">
-    <div className="home-hero-carousel" aria-label="Promosi iGadget Phone">
+    <div className="home-hero-carousel" aria-label="Promosi iGadget Phone" onTouchStart={(event) => { const touch = event.touches[0]; swipeStart.current = { x: touch.clientX, y: touch.clientY }; }} onTouchEnd={(event) => { if (!swipeStart.current) return; const touch = event.changedTouches[0]; const deltaX = touch.clientX - swipeStart.current.x; const deltaY = touch.clientY - swipeStart.current.y; swipeStart.current = null; if (Math.abs(deltaX) < 45 || Math.abs(deltaX) <= Math.abs(deltaY)) return; setActiveBanner((current) => (current + (deltaX < 0 ? 1 : 2)) % 3); suppressSwipeClick.current = true; window.setTimeout(() => { suppressSwipeClick.current = false; }, 350); }} onClickCapture={(event) => { if (suppressSwipeClick.current) { event.preventDefault(); event.stopPropagation(); } }}>
       <div className="home-hero-track" style={{ transform: `translate3d(-${activeBanner * 100}%, 0, 0)` }}>
         <a className="home-hero-banner" href={routeHref('units')} aria-label="Jelajahi unit iPhone">
           <img className="home-hero-banner-image" src={homeBanner} alt="Rental iPhone Sumenep — Sewa iPhone Impian Tanpa Ribet. Jelajahi Unit." width="2688" height="1512" fetchPriority="high" decoding="async" />
@@ -56,6 +58,8 @@ function HomePage() {
           <img className="home-hero-banner-image" src={homeBannerThree} alt="Pilihan rental iPhone iGadget Phone di Sumenep." width="1344" height="756" loading="lazy" decoding="async" />
         </a>
       </div>
+      <button className="home-hero-arrow is-previous" type="button" aria-label="Banner sebelumnya" onClick={() => setActiveBanner((current) => (current + 2) % 3)}><i className="fa-solid fa-chevron-left" /></button>
+      <button className="home-hero-arrow is-next" type="button" aria-label="Banner berikutnya" onClick={() => setActiveBanner((current) => (current + 1) % 3)}><i className="fa-solid fa-chevron-right" /></button>
       <div className="home-hero-dots" role="group" aria-label="Pilih banner">
         {[0, 1, 2].map((index) => <button key={index} type="button" className={`home-hero-dot ${activeBanner === index ? 'is-active' : ''}`} aria-label={`Tampilkan banner ${index + 1}`} aria-pressed={activeBanner === index} onClick={() => setActiveBanner(index)} />)}
       </div>

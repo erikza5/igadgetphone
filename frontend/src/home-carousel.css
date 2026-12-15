@@ -4,6 +4,7 @@
   border-radius: 20px;
   box-shadow: 0 14px 34px rgba(13, 49, 105, .16);
   isolation: isolate;
+  touch-action: pan-y;
 }
 
 .home-hero-track {
@@ -63,9 +64,35 @@
   outline-offset: 3px;
 }
 
+.home-hero-arrow {
+  position: absolute;
+  z-index: 4;
+  top: 50%;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 1px solid rgba(255, 255, 255, .5);
+  border-radius: 50%;
+  background: rgba(3, 19, 43, .48);
+  color: #fff;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.home-hero-arrow.is-previous { left: 12px; }
+.home-hero-arrow.is-next { right: 12px; }
+.home-hero-arrow:focus-visible { outline: 2px solid #43ccff; outline-offset: 3px; }
+
 @media (max-width: 650px) {
   .home-hero-carousel { border-radius: 15px; }
   .home-hero-dots { right: 10px; bottom: 9px; }
+  .home-hero-arrow { width: 32px; height: 32px; }
+  .home-hero-arrow.is-previous { left: 8px; }
+  .home-hero-arrow.is-next { right: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
