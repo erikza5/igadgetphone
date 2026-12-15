@@ -48,19 +48,21 @@ function loadExternalScript({ selector, dataKey, globalName, urls, label }) {
   return attempt(0);
 }
 
-async function loadKycFaceApi(withRecognition = false) {
+async function loadKycFaceApi(withRecognition = false, withSsdDetector = false) {
   if (!window.faceapi) {
-    if (!kycFaceApiPromise) kycFaceApiPromise = loadExternalScript({ selector: 'script[data-ig-face-api]', dataKey: 'igFaceApi', globalName: 'faceapi', urls: ['https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js', 'https://unpkg.com/@vladmandic/face-api@1.7.15/dist/face-api.js'], label: 'Library pemeriksaan wajah' });
+    if (!kycFaceApiPromise) kycFaceApiPromise = loadExternalScript({ selector: 'script[data-ig-face-api]', dataKey: 'igFaceApi', globalName: 'faceapi', urls: ['https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js', 'https://unpkg.com/face-api.js@0.22.2/dist/face-api.min.js'], label: 'Library pemeriksaan wajah' });
     try { await kycFaceApiPromise; } catch (error) { kycFaceApiPromise = null; throw error; }
   }
   const api = window.faceapi;
-  const modelPaths = ['https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model', 'https://unpkg.com/@vladmandic/face-api@1.7.15/model'];
+  const modelPaths = ['https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights', 'https://raw.githubusercontent.com/justadudewhohacks/face-api.js/master/weights'];
   let modelError;
   for (const modelPath of modelPaths) {
     try {
       await Promise.all([
-        api.nets.ssdMobilenetv1.isLoaded ? Promise.resolve() : api.nets.ssdMobilenetv1.loadFromUri(modelPath),
+        api.nets.tinyFaceDetector.isLoaded ? Promise.resolve() : api.nets.tinyFaceDetector.loadFromUri(modelPath),
         api.nets.faceLandmark68Net.isLoaded ? Promise.resolve() : api.nets.faceLandmark68Net.loadFromUri(modelPath),
+        ...(withSsdDetector ? [api.nets.ssdMobilenetv1.isLoaded ? Promise.resolve() : api.nets.ssdMobilenetv1.loadFromUri(modelPath)] : []),
+        ...(withRecognition ? [api.nets.ssdMobilenetv1.isLoaded ? Promise.resolve() : api.nets.ssdMobilenetv1.loadFromUri(modelPath)] : []),
         ...(withRecognition ? [api.nets.faceRecognitionNet.isLoaded ? Promise.resolve() : api.nets.faceRecognitionNet.loadFromUri(modelPath)] : []),
       ]);
       modelError = null;

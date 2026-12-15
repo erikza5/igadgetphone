@@ -48,8 +48,10 @@ function KycCamera({ mode, onClose, onCapture }) {
         if (mode !== 'selfie') return;
         try {
           setStatus('Lihat kamera.');
-          const api = await loadKycFaceApi(false);
-          let phase = 'center'; let baseline = 0; let centerCount = 0; let openEyeBaseline = 0; let blinkDetected = false; let stillCount = 0; let lastFaceAt = Date.now();
+          const api = await loadKycFaceApi(false, true);
+          let phase = 'center'; let baseline = 0; let baselineY = 0; let centerCount = 0; let openEyeBaseline = 0; let blinkDetected = false; let stillCount = 0; let lastFaceAt = Date.now(); let lastSsdAt = 0;
+          const enhancementCanvas = document.createElement('canvas');
+          const enhancementContext = enhancementCanvas.getContext('2d', { willReadFrequently: true });
           const distance2d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
           const eyeRatio = (points, start) => {
             const width = distance2d(points[start], points[start + 3]);
@@ -58,19 +60,40 @@ function KycCamera({ mode, onClose, onCapture }) {
           while (active && phase !== 'countdown') {
             await wait(140);
             if (!active || videoRef.current?.readyState < 2) continue;
-            const detections = await api.detectAllFaces(videoRef.current, new api.SsdMobilenetv1Options({ minConfidence: 0.25 })).withFaceLandmarks();
+            const video = videoRef.current;
+            let detections = await api.detectAllFaces(video, new api.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.15 })).withFaceLandmarks();
+            // Retry missed frames with a mild brightness/contrast lift, then use
+            // SSD MobileNet as a slower fallback. The captured selfie stays untouched.
+            if (!detections.length && enhancementContext) {
+              if (enhancementCanvas.width !== video.videoWidth || enhancementCanvas.height !== video.videoHeight) {
+                enhancementCanvas.width = video.videoWidth;
+                enhancementCanvas.height = video.videoHeight;
+              }
+              enhancementContext.filter = 'brightness(1.2) contrast(1.12)';
+              enhancementContext.drawImage(video, 0, 0, enhancementCanvas.width, enhancementCanvas.height);
+              enhancementContext.filter = 'none';
+              detections = await api.detectAllFaces(enhancementCanvas, new api.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.1 })).withFaceLandmarks();
+            }
+            if (!detections.length && Date.now() - lastSsdAt > 1200) {
+              lastSsdAt = Date.now();
+              detections = await api.detectAllFaces(video, new api.SsdMobilenetv1Options({ minConfidence: 0.15, maxResults: 3 })).withFaceLandmarks();
+            }
             if (!active) break;
             if (detections.length !== 1) {
-              if (!detections.length && Date.now() - lastFaceAt > 10000) throw new Error('Wajah belum terdeteksi setelah 10 detik. Perbaiki pencahayaan atau gunakan selfie untuk tinjauan manual.');
-              setStatus(detections.length ? 'Satu wajah saja.' : 'Posisikan wajah di tengah.'); continue;
+              if (!detections.length && Date.now() - lastFaceAt > 15000) throw new Error('Wajah belum dapat dibaca oleh kamera. Pastikan wajah terlihat penuh dan cukup dekat, lalu coba lagi atau ambil selfie untuk tinjauan manual.');
+              setStatus(detections.length ? 'Pastikan hanya satu wajah terlihat.' : 'Mencari wajah…'); continue;
             }
             lastFaceAt = Date.now();
             const face = detections[0];
-            const ratio = (face.landmarks.positions[30].x - face.detection.box.x) / face.detection.box.width;
+            const centerX = (face.detection.box.x + face.detection.box.width / 2) / video.videoWidth;
+            const centerY = (face.detection.box.y + face.detection.box.height / 2) / video.videoHeight;
+            const isCentered = centerX > 0.2 && centerX < 0.8 && centerY > 0.15 && centerY < 0.85;
+            if (!isCentered) { centerCount = 0; setStatus('Geser wajah ke tengah bingkai.'); continue; }
             const points = face.landmarks.positions;
             const eyesOpen = (eyeRatio(points, 36) + eyeRatio(points, 42)) / 2;
             if (phase === 'center') {
-              baseline = (baseline * centerCount + ratio) / (centerCount + 1);
+              baseline = (baseline * centerCount + centerX) / (centerCount + 1);
+              baselineY = (baselineY * centerCount + centerY) / (centerCount + 1);
               openEyeBaseline = (openEyeBaseline * centerCount + eyesOpen) / (centerCount + 1);
               centerCount += 1;
               setStatus('Posisikan wajah di tengah dan tatap kamera.');
@@ -80,7 +103,7 @@ function KycCamera({ mode, onClose, onCapture }) {
             } else if (phase === 'blink-open') {
               if (eyesOpen > openEyeBaseline * 0.82) { phase = 'still'; setStatus('Diam dan tatap kamera.'); }
             } else if (phase === 'still') {
-              if (eyesOpen > openEyeBaseline * 0.78 && Math.abs(ratio - baseline) < 0.07) stillCount += 1;
+              if (eyesOpen > openEyeBaseline * 0.78 && Math.abs(centerX - baseline) < 0.07 && Math.abs(centerY - baselineY) < 0.08) stillCount += 1;
               else stillCount = 0;
               if (stillCount >= 7 && blinkDetected) { phase = 'countdown'; break; }
             }
