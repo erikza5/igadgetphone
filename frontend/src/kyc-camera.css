@@ -49,3 +49,4 @@ body:has(.kyc-page){min-width:0}
 .kyc-wizard-actions{margin-top:0;padding-top:10px}
 @media(max-width:580px){.kyc-card-top{margin-bottom:9px}.kyc-progress{gap:5px;margin-bottom:8px}.kyc-card>.kyc-form{gap:9px}.kyc-section{gap:9px;padding:10px}.kyc-wizard-actions{padding-top:9px}}
 .kyc-back-link{width:max-content;max-width:100%;min-height:42px;display:inline-flex;align-items:center;gap:9px;margin:0 0 14px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface,#fff);color:var(--ink);font-size:12px;font-weight:800;text-decoration:none;box-shadow:0 4px 14px rgba(20,54,96,.06)}.kyc-back-link i{color:#168cff}.kyc-back-link:focus-visible{outline:2px solid #168cff;outline-offset:3px}html[data-theme="dark"] .kyc-back-link{background:var(--surface);box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.flow-page.kyc-page{padding-bottom:calc(150px + env(safe-area-inset-bottom))}

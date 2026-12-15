@@ -58,7 +58,7 @@ function KycCamera({ mode, onClose, onCapture }) {
           const api = await loadKycFaceApi(false);
           if (!active) return;
           setStatus('Mencari wajah…');
-          let phase = 'center'; let phaseStartedAt = Date.now(); let baseline = 0; let baselineY = 0; let centerCount = 0; let openEyeBaseline = 0; let blinkDetected = false; let stillCount = 0; let lastFaceAt = Date.now(); let lastSsdAt = 0;
+          let phase = 'center'; let phaseStartedAt = Date.now(); let baseline = 0; let baselineY = 0; let centerCount = 0; let openEyeBaseline = 0; let blinkDetected = false; let stillCount = 0; let lastFaceAt = Date.now(); let lastSsdAt = 0; let lastEnhancedAt = 0;
           const enhancementCanvas = document.createElement('canvas');
           const enhancementContext = enhancementCanvas.getContext('2d', { willReadFrequently: true });
           const distance2d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -67,21 +67,25 @@ function KycCamera({ mode, onClose, onCapture }) {
             return width ? (distance2d(points[start + 1], points[start + 5]) + distance2d(points[start + 2], points[start + 4])) / (2 * width) : 0;
           };
           while (active && phase !== 'countdown') {
-            await wait(140);
+            await wait(80);
             if (!active || videoRef.current?.readyState < 2) continue;
             const video = videoRef.current;
-            let detections = await api.detectAllFaces(video, new api.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.15 })).withFaceLandmarks();
+            let detections = await api.detectAllFaces(video, new api.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.12 })).withFaceLandmarks();
             // Retry missed frames with a mild brightness/contrast lift, then use
             // SSD MobileNet as a slower fallback. The captured selfie stays untouched.
-            if (!detections.length && enhancementContext) {
-              if (enhancementCanvas.width !== video.videoWidth || enhancementCanvas.height !== video.videoHeight) {
-                enhancementCanvas.width = video.videoWidth;
-                enhancementCanvas.height = video.videoHeight;
+            if (!detections.length && enhancementContext && Date.now() - lastEnhancedAt > 600) {
+              lastEnhancedAt = Date.now();
+              const scale = Math.min(1, 640 / video.videoWidth, 480 / video.videoHeight);
+              const enhancedWidth = Math.max(1, Math.round(video.videoWidth * scale));
+              const enhancedHeight = Math.max(1, Math.round(video.videoHeight * scale));
+              if (enhancementCanvas.width !== enhancedWidth || enhancementCanvas.height !== enhancedHeight) {
+                enhancementCanvas.width = enhancedWidth;
+                enhancementCanvas.height = enhancedHeight;
               }
               enhancementContext.filter = 'brightness(1.2) contrast(1.12)';
               enhancementContext.drawImage(video, 0, 0, enhancementCanvas.width, enhancementCanvas.height);
               enhancementContext.filter = 'none';
-              detections = await api.detectAllFaces(enhancementCanvas, new api.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.1 })).withFaceLandmarks();
+              detections = await api.detectAllFaces(enhancementCanvas, new api.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.1 })).withFaceLandmarks();
             }
             if (!detections.length && Date.now() - lastFaceAt > 4000 && Date.now() - lastSsdAt > 5000) {
               lastSsdAt = Date.now();
@@ -107,22 +111,22 @@ function KycCamera({ mode, onClose, onCapture }) {
               openEyeBaseline = (openEyeBaseline * centerCount + eyesOpen) / (centerCount + 1);
               centerCount += 1;
               setStatus('Posisikan wajah di tengah dan tatap kamera.');
-              if (centerCount >= 4) { phase = 'blink'; phaseStartedAt = Date.now(); setStatus('Kedipkan mata satu kali.'); }
+              if (centerCount >= 3) { phase = 'blink'; phaseStartedAt = Date.now(); setStatus('Kedipkan mata satu kali.'); }
             } else if (phase === 'blink') {
               if (openEyeBaseline > 0.08 && eyesOpen < openEyeBaseline * 0.68) { phase = 'blink-open'; phaseStartedAt = Date.now(); blinkDetected = true; setStatus('Bagus. Buka mata dan tatap kamera.'); }
-              else if (Date.now() - phaseStartedAt > 8000) { phase = 'still'; setStatus('Wajah terdeteksi. Tahan posisi sebentar.'); }
+              else if (Date.now() - phaseStartedAt > 2500) { phase = 'still'; phaseStartedAt = Date.now(); setStatus('Wajah terdeteksi. Tahan posisi sebentar.'); }
             } else if (phase === 'blink-open') {
               if (eyesOpen > openEyeBaseline * 0.82) { phase = 'still'; phaseStartedAt = Date.now(); setStatus('Diam dan tatap kamera.'); }
-              else if (Date.now() - phaseStartedAt > 5000) { phase = 'still'; phaseStartedAt = Date.now(); setStatus('Wajah terdeteksi. Tahan posisi sebentar.'); }
+              else if (Date.now() - phaseStartedAt > 2500) { phase = 'still'; phaseStartedAt = Date.now(); setStatus('Wajah terdeteksi. Tahan posisi sebentar.'); }
             } else if (phase === 'still') {
               const eyesStable = openEyeBaseline <= 0.08 || eyesOpen > openEyeBaseline * 0.65;
               if (eyesStable && Math.abs(centerX - baseline) < 0.07 && Math.abs(centerY - baselineY) < 0.08) stillCount += 1;
               else stillCount = 0;
-              if (stillCount >= 10) { phase = 'countdown'; break; }
+              if (stillCount >= 5) { phase = 'countdown'; break; }
             }
           }
           if (active && phase === 'countdown') {
-            for (const count of ['3', '2', '1']) { setStatus(`Foto diambil dalam ${count}…`); await wait(1000); if (!active) break; }
+            for (const count of ['2', '1']) { setStatus(`Foto diambil dalam ${count}…`); await wait(700); if (!active) break; }
             if (active) { setLivePassed(blinkDetected); setStatus('Mengambil foto…'); captureRef.current?.(blinkDetected); }
           }
         } catch (faceError) {
