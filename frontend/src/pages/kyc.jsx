@@ -13,15 +13,22 @@ function KycCamera({ mode, onClose, onCapture }) {
     let active = true;
     let stream;
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const withTimeout = (promise, ms, message) => new Promise((resolve, reject) => {
+      const timeout = window.setTimeout(() => reject(new Error(message)), ms);
+      Promise.resolve(promise).then((value) => { window.clearTimeout(timeout); resolve(value); }, (error) => { window.clearTimeout(timeout); reject(error); });
+    });
     async function start() {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('Gunakan HTTPS atau localhost dan izinkan kamera.');
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: mode === 'ktp' ? 'environment' : 'user' }, width: { ideal: mode === 'ktp' ? 1280 : 640 }, height: { ideal: mode === 'ktp' ? 960 : 480 } }, audio: false });
+        const cameraRequest = navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: mode === 'ktp' ? 'environment' : 'user' }, width: { ideal: mode === 'ktp' ? 1280 : 640 }, height: { ideal: mode === 'ktp' ? 960 : 480 } }, audio: false });
+        let cameraRequestAbandoned = false;
+        cameraRequest.then((lateStream) => { if (cameraRequestAbandoned || !active) lateStream.getTracks().forEach((track) => track.stop()); }).catch(() => {});
+        stream = await withTimeout(cameraRequest.catch((error) => { throw error; }).then((value) => value), 20000, 'Permintaan kamera terlalu lama. Periksa izin kamera browser, lalu coba buka kamera lagi.').catch((error) => { cameraRequestAbandoned = true; throw error; });
         if (!active) { stream.getTracks().forEach((track) => track.stop()); return; }
         const video = videoRef.current;
         if (!video) throw new Error('Tampilan kamera belum siap. Tutup lalu buka kamera kembali.');
         video.srcObject = stream;
-        await video.play();
+        await withTimeout(video.play(), 10000, 'Kamera tidak merespons. Tutup kamera lalu coba lagi.');
         if (!video.videoWidth) {
           await new Promise((resolve, reject) => {
             const cleanup = () => {
@@ -47,9 +54,11 @@ function KycCamera({ mode, onClose, onCapture }) {
         setReady(true);
         if (mode !== 'selfie') return;
         try {
-          setStatus('Lihat kamera.');
-          const api = await loadKycFaceApi(false, true);
-          let phase = 'center'; let baseline = 0; let baselineY = 0; let centerCount = 0; let openEyeBaseline = 0; let blinkDetected = false; let stillCount = 0; let lastFaceAt = Date.now(); let lastSsdAt = 0;
+          setStatus('Memuat model deteksi wajah lokal…');
+          const api = await loadKycFaceApi(false);
+          if (!active) return;
+          setStatus('Mencari wajah…');
+          let phase = 'center'; let phaseStartedAt = Date.now(); let baseline = 0; let baselineY = 0; let centerCount = 0; let openEyeBaseline = 0; let blinkDetected = false; let stillCount = 0; let lastFaceAt = Date.now(); let lastSsdAt = 0;
           const enhancementCanvas = document.createElement('canvas');
           const enhancementContext = enhancementCanvas.getContext('2d', { willReadFrequently: true });
           const distance2d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -74,13 +83,14 @@ function KycCamera({ mode, onClose, onCapture }) {
               enhancementContext.filter = 'none';
               detections = await api.detectAllFaces(enhancementCanvas, new api.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.1 })).withFaceLandmarks();
             }
-            if (!detections.length && Date.now() - lastSsdAt > 1200) {
+            if (!detections.length && Date.now() - lastFaceAt > 4000 && Date.now() - lastSsdAt > 5000) {
               lastSsdAt = Date.now();
+              await loadKycFaceApi(false, true);
               detections = await api.detectAllFaces(video, new api.SsdMobilenetv1Options({ minConfidence: 0.15, maxResults: 3 })).withFaceLandmarks();
             }
             if (!active) break;
             if (detections.length !== 1) {
-              if (!detections.length && Date.now() - lastFaceAt > 15000) throw new Error('Wajah belum dapat dibaca oleh kamera. Pastikan wajah terlihat penuh dan cukup dekat, lalu coba lagi atau ambil selfie untuk tinjauan manual.');
+              if (!detections.length && Date.now() - lastFaceAt > 15000) throw new Error('Wajah belum dapat dibaca kamera. Pastikan seluruh wajah terlihat di bingkai, lalu tutup dan ulangi pemeriksaan.');
               setStatus(detections.length ? 'Pastikan hanya satu wajah terlihat.' : 'Mencari wajah…'); continue;
             }
             lastFaceAt = Date.now();
@@ -97,23 +107,26 @@ function KycCamera({ mode, onClose, onCapture }) {
               openEyeBaseline = (openEyeBaseline * centerCount + eyesOpen) / (centerCount + 1);
               centerCount += 1;
               setStatus('Posisikan wajah di tengah dan tatap kamera.');
-              if (centerCount >= 4) { phase = 'blink'; setStatus('Kedipkan mata satu kali.'); }
+              if (centerCount >= 4) { phase = 'blink'; phaseStartedAt = Date.now(); setStatus('Kedipkan mata satu kali.'); }
             } else if (phase === 'blink') {
-              if (openEyeBaseline > 0.08 && eyesOpen < openEyeBaseline * 0.68) { phase = 'blink-open'; blinkDetected = true; setStatus('Bagus. Buka mata dan tatap kamera.'); }
+              if (openEyeBaseline > 0.08 && eyesOpen < openEyeBaseline * 0.68) { phase = 'blink-open'; phaseStartedAt = Date.now(); blinkDetected = true; setStatus('Bagus. Buka mata dan tatap kamera.'); }
+              else if (Date.now() - phaseStartedAt > 8000) { phase = 'still'; setStatus('Wajah terdeteksi. Tahan posisi sebentar.'); }
             } else if (phase === 'blink-open') {
-              if (eyesOpen > openEyeBaseline * 0.82) { phase = 'still'; setStatus('Diam dan tatap kamera.'); }
+              if (eyesOpen > openEyeBaseline * 0.82) { phase = 'still'; phaseStartedAt = Date.now(); setStatus('Diam dan tatap kamera.'); }
+              else if (Date.now() - phaseStartedAt > 5000) { phase = 'still'; phaseStartedAt = Date.now(); setStatus('Wajah terdeteksi. Tahan posisi sebentar.'); }
             } else if (phase === 'still') {
-              if (eyesOpen > openEyeBaseline * 0.78 && Math.abs(centerX - baseline) < 0.07 && Math.abs(centerY - baselineY) < 0.08) stillCount += 1;
+              const eyesStable = openEyeBaseline <= 0.08 || eyesOpen > openEyeBaseline * 0.65;
+              if (eyesStable && Math.abs(centerX - baseline) < 0.07 && Math.abs(centerY - baselineY) < 0.08) stillCount += 1;
               else stillCount = 0;
-              if (stillCount >= 7 && blinkDetected) { phase = 'countdown'; break; }
+              if (stillCount >= 10) { phase = 'countdown'; break; }
             }
           }
           if (active && phase === 'countdown') {
             for (const count of ['3', '2', '1']) { setStatus(`Foto diambil dalam ${count}…`); await wait(1000); if (!active) break; }
-            if (active) { setLivePassed(true); setStatus('Mengambil foto…'); captureRef.current?.(true); }
+            if (active) { setLivePassed(blinkDetected); setStatus('Mengambil foto…'); captureRef.current?.(blinkDetected); }
           }
         } catch (faceError) {
-          if (active) { setError(`Pemeriksaan otomatis gagal: ${faceError.message || 'model wajah tidak dapat dijalankan.'}`); setStatus('Anda dapat mengambil selfie untuk pemeriksaan manual.'); }
+          if (active) { setError(`Pemeriksaan otomatis gagal: ${faceError.message || 'model wajah tidak dapat dijalankan.'}`); setStatus('Deteksi otomatis berhenti. Tutup kamera lalu coba lagi.'); }
         }
       } catch (cameraError) { if (active) { setReady(false); setError(cameraError.name === 'NotAllowedError' ? 'Izin kamera belum diberikan. Izinkan kamera untuk situs ini, lalu buka ulang kamera.' : cameraError.message || 'Kamera tidak tersedia.'); } }
     }
@@ -136,7 +149,7 @@ function KycCamera({ mode, onClose, onCapture }) {
     <div className="kyc-camera-view"><video ref={videoRef} playsInline muted className={mode === 'selfie' ? 'is-mirrored' : ''}/><div className={`kyc-camera-guide guide-${mode}`} aria-hidden="true"><span/></div>{!ready && !error && <div className="kyc-camera-loading"><i className="fa-solid fa-spinner fa-spin"/> Membuka kamera…</div>}</div>
     <p className="kyc-camera-status" role="status">{status}</p>
     {error && <p className="notice-box" role="alert">{error}</p>}
-    <div className="kyc-camera-actions"><button className="button button-quiet" type="button" onClick={onClose}>Tutup kamera</button>{mode === 'ktp' ? <button className="button button-primary" type="button" disabled={!ready} onClick={() => capture()}>Ambil foto e-KTP</button> : error ? <button className="button button-primary" type="button" disabled={!ready} onClick={() => capture(false)}>Ambil selfie</button> : <span className="kyc-camera-auto"><i className={livePassed ? 'fa-solid fa-circle-check' : 'fa-solid fa-spinner fa-spin'}/>{livePassed ? 'Selfie tersimpan otomatis' : 'Selfie diambil otomatis setelah gerakan cocok'}</span>}</div>
+    <div className="kyc-camera-actions"><button className="button button-quiet" type="button" onClick={onClose}>Tutup kamera</button>{mode === 'ktp' ? <button className="button button-primary" type="button" disabled={!ready} onClick={() => capture()}>Ambil foto e-KTP</button> : <span className="kyc-camera-auto"><i className={livePassed ? 'fa-solid fa-circle-check' : 'fa-solid fa-spinner fa-spin'}/>{livePassed ? 'Selfie tersimpan otomatis' : 'Pemeriksaan wajah otomatis'}</span>}</div>
   </section>;
 }
 

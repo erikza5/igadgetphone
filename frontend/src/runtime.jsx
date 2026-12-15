@@ -50,21 +50,24 @@ function loadExternalScript({ selector, dataKey, globalName, urls, label }) {
 
 async function loadKycFaceApi(withRecognition = false, withSsdDetector = false) {
   if (!window.faceapi) {
-    if (!kycFaceApiPromise) kycFaceApiPromise = loadExternalScript({ selector: 'script[data-ig-face-api]', dataKey: 'igFaceApi', globalName: 'faceapi', urls: ['https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js', 'https://unpkg.com/face-api.js@0.22.2/dist/face-api.min.js'], label: 'Library pemeriksaan wajah' });
+    if (!kycFaceApiPromise) kycFaceApiPromise = loadExternalScript({ selector: 'script[data-ig-face-api]', dataKey: 'igFaceApi', globalName: 'faceapi', urls: ['/assets/react/face-api/face-api.min.js', 'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js'], label: 'Library pemeriksaan wajah' });
     try { await kycFaceApiPromise; } catch (error) { kycFaceApiPromise = null; throw error; }
   }
   const api = window.faceapi;
-  const modelPaths = ['https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights', 'https://raw.githubusercontent.com/justadudewhohacks/face-api.js/master/weights'];
+  const modelPaths = ['/assets/react/face-api/weights', 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights'];
   let modelError;
   for (const modelPath of modelPaths) {
     try {
-      await Promise.all([
+      const loading = Promise.all([
         api.nets.tinyFaceDetector.isLoaded ? Promise.resolve() : api.nets.tinyFaceDetector.loadFromUri(modelPath),
         api.nets.faceLandmark68Net.isLoaded ? Promise.resolve() : api.nets.faceLandmark68Net.loadFromUri(modelPath),
         ...(withSsdDetector ? [api.nets.ssdMobilenetv1.isLoaded ? Promise.resolve() : api.nets.ssdMobilenetv1.loadFromUri(modelPath)] : []),
         ...(withRecognition ? [api.nets.ssdMobilenetv1.isLoaded ? Promise.resolve() : api.nets.ssdMobilenetv1.loadFromUri(modelPath)] : []),
         ...(withRecognition ? [api.nets.faceRecognitionNet.isLoaded ? Promise.resolve() : api.nets.faceRecognitionNet.loadFromUri(modelPath)] : []),
       ]);
+      let timeout;
+      const timeoutMs = withSsdDetector || withRecognition ? 30000 : 12000;
+      await Promise.race([loading, new Promise((_, reject) => { timeout = window.setTimeout(() => reject(new Error('Pemuatan model wajah melewati batas waktu.')), timeoutMs); })]).finally(() => window.clearTimeout(timeout));
       modelError = null;
       break;
     } catch (error) { modelError = error; }
