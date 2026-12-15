@@ -314,7 +314,8 @@ app.post('/api/v2/auth/register/', async (req, res, next) => {
     const { rows } = await query(`INSERT INTO accounts_customers(full_name,username,email,phone,wa_verified,password_hash,role,account_status,created_at)
       VALUES($1,$2,NULL,$3,false,$4,'customer','active',now()) RETURNING *`, [fullName, username, phone, hash]);
     setSession(res, rows[0].id);
-    await notifyAdmins('customer_new', 'Pelanggan baru mendaftar', `${fullName} membuat akun pelanggan.`, '?view=admin&section=users');
+    notifyAdmins('customer_new', 'Pelanggan baru mendaftar', `${fullName} membuat akun pelanggan.`, '?view=admin&section=users')
+      .catch((error) => console.error('Pemberitahuan pendaftaran gagal:', error.message));
     return send(res, 201, { ok: true, data: publicCustomer(rows[0]) });
   } catch (error) { if (error.code === '23505') return fail(res, 'Username atau nomor WhatsApp sudah terdaftar.', 409); return next(error); }
 });
