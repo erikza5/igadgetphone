@@ -37,7 +37,7 @@ class Customer(models.Model):
     kecamatan = models.CharField(max_length=60, blank=True)
     alamat = models.CharField(max_length=255, blank=True)
     ktp_file = models.CharField(max_length=255, blank=True)
-    selfie_file = models.CharField(max_length=255, blank=True)
+    selfie_file = models.CharField(max_length=255, null=True, blank=True)
     face_score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     liveness_passed = models.BooleanField(null=True, blank=True)
     ocr_completed = models.BooleanField(null=True, blank=True)

@@ -497,7 +497,7 @@ app.post('/api/v2/verification/kyc/draft/', auth, upload.fields([{ name: 'ktp_fi
     if (stage === 'ktp') {
       if (!file) return fail(res, 'Ambil foto e-KTP menggunakan kamera terlebih dahulu.');
       const saved = await putMedia({ file, ownerId: c.id, kind: 'ktp', isPrivate: true }); uploadedKey = saved.key;
-      await query(`UPDATE accounts_customers SET ktp_file=$1,selfie_file='',nik='',birth_place='',birth_date=NULL,marital_status='',kecamatan='',alamat='',
+      await query(`UPDATE accounts_customers SET ktp_file=$1,selfie_file=NULL,nik='',birth_place='',birth_date=NULL,marital_status='',kecamatan='',alamat='',
         face_score=NULL,liveness_passed=false,ocr_completed=false,kyc_consent_at=NULL,status_kyc='belum',catatan_kyc='' WHERE id=$2`, [saved.key, c.id]);
       if (c.ktp_file) await query('DELETE FROM app_media WHERE media_key=$1 AND owner_id=$2', [c.ktp_file, c.id]);
       if (c.selfie_file) await query('DELETE FROM app_media WHERE media_key=$1 AND owner_id=$2', [c.selfie_file, c.id]);
