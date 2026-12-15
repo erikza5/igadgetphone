@@ -9,6 +9,18 @@ function AccountPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    authApi.current().then((result) => {
+      if (!active) return;
+      setCustomer(result.data);
+      setSessionCustomer(result.data);
+      bookingApi.list().then((items) => { if (active) setBookings(items.data); }).catch(() => {});
+    }).catch((reason) => {
+      if (active && reason.status !== 401 && reason.status !== 403) setError(reason.message);
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [setSessionCustomer]);
   async function logout() {
     setBusy(true);
     try { await authApi.logout(); window.location.href = routeHref('home'); }
