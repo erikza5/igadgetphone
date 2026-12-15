@@ -16,7 +16,7 @@ function KycCamera({ mode, onClose, onCapture }) {
     async function start() {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('Gunakan HTTPS atau localhost dan izinkan kamera.');
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: mode === 'ktp' ? 'environment' : 'user' }, width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: mode === 'ktp' ? 'environment' : 'user' }, width: { ideal: mode === 'ktp' ? 1280 : 640 }, height: { ideal: mode === 'ktp' ? 960 : 480 } }, audio: false });
         if (!active) { stream.getTracks().forEach((track) => track.stop()); return; }
         const video = videoRef.current;
         if (!video) throw new Error('Tampilan kamera belum siap. Tutup lalu buka kamera kembali.');
@@ -49,7 +49,7 @@ function KycCamera({ mode, onClose, onCapture }) {
         try {
           setStatus('Lihat kamera.');
           const api = await loadKycFaceApi(false);
-          let phase = 'center'; let baseline = 0; let centerCount = 0; let openEyeBaseline = 0; let blinkDetected = false; let stillCount = 0;
+          let phase = 'center'; let baseline = 0; let centerCount = 0; let openEyeBaseline = 0; let blinkDetected = false; let stillCount = 0; let lastFaceAt = Date.now();
           const distance2d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
           const eyeRatio = (points, start) => {
             const width = distance2d(points[start], points[start + 3]);
@@ -58,9 +58,13 @@ function KycCamera({ mode, onClose, onCapture }) {
           while (active && phase !== 'countdown') {
             await wait(140);
             if (!active || videoRef.current?.readyState < 2) continue;
-            const detections = await api.detectAllFaces(videoRef.current, new api.SsdMobilenetv1Options({ minConfidence: 0.4 })).withFaceLandmarks();
+            const detections = await api.detectAllFaces(videoRef.current, new api.SsdMobilenetv1Options({ minConfidence: 0.25 })).withFaceLandmarks();
             if (!active) break;
-            if (detections.length !== 1) { setStatus(detections.length ? 'Satu wajah saja.' : 'Posisikan wajah di tengah.'); continue; }
+            if (detections.length !== 1) {
+              if (!detections.length && Date.now() - lastFaceAt > 10000) throw new Error('Wajah belum terdeteksi setelah 10 detik. Perbaiki pencahayaan atau gunakan selfie untuk tinjauan manual.');
+              setStatus(detections.length ? 'Satu wajah saja.' : 'Posisikan wajah di tengah.'); continue;
+            }
+            lastFaceAt = Date.now();
             const face = detections[0];
             const ratio = (face.landmarks.positions[30].x - face.detection.box.x) / face.detection.box.width;
             const points = face.landmarks.positions;
@@ -70,7 +74,7 @@ function KycCamera({ mode, onClose, onCapture }) {
               openEyeBaseline = (openEyeBaseline * centerCount + eyesOpen) / (centerCount + 1);
               centerCount += 1;
               setStatus('Posisikan wajah di tengah dan tatap kamera.');
-              if (centerCount >= 7) { phase = 'blink'; setStatus('Kedipkan mata satu kali.'); }
+              if (centerCount >= 4) { phase = 'blink'; setStatus('Kedipkan mata satu kali.'); }
             } else if (phase === 'blink') {
               if (openEyeBaseline > 0.08 && eyesOpen < openEyeBaseline * 0.68) { phase = 'blink-open'; blinkDetected = true; setStatus('Bagus. Buka mata dan tatap kamera.'); }
             } else if (phase === 'blink-open') {
