@@ -57,9 +57,9 @@ export default function ProfileEditor({ customer, onSave, section = 'all' }) {
       {profileMessage && <p className={profileMessage === 'Profil tersimpan.' ? 'notice notice-success' : 'form-error'} role="status">{profileMessage}</p>}
       <button className="button button-primary" disabled={busy}>{busy ? 'Menyimpan...' : 'Simpan perubahan'}</button>
     </form>}
-    {section !== 'profile' && customer.role !== 'admin' && <section className="form-card account-form-card account-wa-change-card">
-      <span className="account-card-icon light"><i className="fa-brands fa-whatsapp" /></span><h2>Nomor WhatsApp</h2>
-      <p>{customer.wa_verified ? 'Nomor saat ini sudah diverifikasi.' : 'Verifikasi nomor WhatsApp untuk mengaktifkan booking.'}</p>
+    {section !== 'profile' && customer.role !== 'admin' && <details className="form-card account-form-card account-wa-change-card">
+      <summary className="account-wa-dropdown-summary"><span className="account-card-icon light"><i className="fa-brands fa-whatsapp" /></span><span className="account-wa-dropdown-title"><b>Nomor WhatsApp</b><small>{customer.wa_verified ? 'Nomor sudah terverifikasi' : 'Verifikasi nomor untuk mengaktifkan booking'}</small></span><i className="fa-solid fa-chevron-down account-wa-dropdown-chevron" /></summary>
+      <div className="account-wa-dropdown-content">
       <div className="account-wa-current"><div className="account-wa-current-copy"><span>Nomor terdaftar</span><b>{customer.phone || 'Belum ditambahkan'}</b></div><span className={`account-wa-status ${customer.wa_verified ? 'is-verified' : ''}`}><i className={`fa-solid ${customer.wa_verified ? 'fa-circle-check' : 'fa-circle-exclamation'}`} />{customer.wa_verified ? 'Terverifikasi' : 'Belum terverifikasi'}</span></div>
       {!changePhoneOpen ? <button className="button button-light-blue" type="button" onClick={() => { setChangePhoneOpen(true); setNewPhone(customer.wa_verified ? '' : customer.phone || ''); setPhoneMessage(''); }}>Ganti nomor WhatsApp</button> : <>
         <form className="flow-form account-wa-change-form" onSubmit={sendPhoneCode}><label>Nomor WhatsApp baru<input type="tel" inputMode="tel" autoComplete="tel" required value={newPhone} onChange={(event) => setNewPhone(event.target.value)} placeholder="08xxxxxxxxxx" /></label><button className="button button-primary" disabled={otpBusy}>{otpBusy ? 'Mengirim...' : 'Kirim kode OTP'}</button></form>
@@ -68,7 +68,8 @@ export default function ProfileEditor({ customer, onSave, section = 'all' }) {
         <button className="button button-quiet" type="button" onClick={() => { setChangePhoneOpen(false); setOtpSent(false); setOtp(''); setDevOtp(''); setPhoneMessage(''); }}>Batal</button>
       </>}
       {phoneMessage && <p className={phoneMessage.includes('berhasil') ? 'notice notice-success' : 'notice-box'} role="status">{phoneMessage}</p>}
-    </section>}
+      </div>
+    </details>}
   </>;
 }
 
