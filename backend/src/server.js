@@ -463,8 +463,9 @@ app.post('/api/v2/verification/whatsapp/', auth, async (req, res, next) => {
 app.get('/api/v2/verification/kyc/', auth, async (req, res) => {
   const c = req.user;
   if (c.role !== 'customer') return fail(res, 'e-KYC hanya untuk akun pelanggan.', 403);
+  const { rows: dateRows } = await query("SELECT to_char(birth_date, 'YYYY-MM-DD') AS birth_date FROM accounts_customers WHERE id=$1", [c.id]);
   const draftStep = c.status_kyc === 'menunggu' || c.status_kyc === 'terverifikasi' ? 'review' : c.selfie_file ? 'review' : c.ocr_completed ? 'selfie' : c.ktp_file ? 'ocr' : 'ktp';
-  return send(res, 200, { ok: true, data: { nik: c.nik, birth_place: c.birth_place, birth_date: c.birth_date, marital_status: c.marital_status, full_name: c.full_name, phone: c.phone, kecamatan: c.kecamatan, alamat: c.alamat, face_score: c.face_score, liveness_passed: c.liveness_passed, ocr_completed: c.ocr_completed, kyc_consent_at: c.kyc_consent_at, status_kyc: c.status_kyc, catatan_kyc: c.catatan_kyc, has_ktp: !!c.ktp_file, has_selfie: !!c.selfie_file, draft_step: draftStep } });
+  return send(res, 200, { ok: true, data: { nik: c.nik, birth_place: c.birth_place, birth_date: dateRows[0]?.birth_date || '', marital_status: c.marital_status, full_name: c.full_name, phone: c.phone, kecamatan: c.kecamatan, alamat: c.alamat, face_score: c.face_score, liveness_passed: c.liveness_passed, ocr_completed: c.ocr_completed, kyc_consent_at: c.kyc_consent_at, status_kyc: c.status_kyc, catatan_kyc: c.catatan_kyc, has_ktp: !!c.ktp_file, has_selfie: !!c.selfie_file, draft_step: draftStep } });
 });
 app.get('/api/v2/verification/kyc/media/:kind/', auth, async (req, res, next) => {
   try {
@@ -493,7 +494,6 @@ app.post('/api/v2/verification/kyc/draft/', auth, upload.fields([{ name: 'ktp_fi
     const maritalStatus = String(data.marital_status ?? c.marital_status ?? '').trim();
     const district = String(data.kecamatan ?? c.kecamatan ?? '').trim();
     const address = String(data.alamat ?? c.alamat ?? '').trim();
-    if (birthDate && !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return fail(res, 'Tanggal lahir e-KTP tidak valid.');
     if (stage === 'ktp') {
       if (!file) return fail(res, 'Ambil foto e-KTP menggunakan kamera terlebih dahulu.');
       const saved = await putMedia({ file, ownerId: c.id, kind: 'ktp', isPrivate: true }); uploadedKey = saved.key;
@@ -505,6 +505,7 @@ app.post('/api/v2/verification/kyc/draft/', auth, upload.fields([{ name: 'ktp_fi
     }
     if (stage === 'ocr') {
       if (!c.ktp_file) return fail(res, 'Simpan foto e-KTP terlebih dahulu.');
+      if (birthDate && !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return fail(res, 'Tanggal lahir e-KTP tidak valid.');
       if (phone !== c.phone) return fail(res, 'Ganti nomor WhatsApp melalui pengaturan akun dan verifikasi OTP terlebih dahulu.');
       const consent = asBool(data.kyc_consent);
       await query(`UPDATE accounts_customers SET full_name=$1,phone=$2,nik=$3,birth_place=$4,birth_date=$5,marital_status=$6,kecamatan=$7,alamat=$8,

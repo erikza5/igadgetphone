@@ -20,7 +20,7 @@ function KycCamera({ mode, onClose, onCapture }) {
     async function start() {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('Gunakan HTTPS atau localhost dan izinkan kamera.');
-        const cameraRequest = navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: mode === 'ktp' ? 'environment' : 'user' }, width: { ideal: mode === 'ktp' ? 1280 : 640 }, height: { ideal: mode === 'ktp' ? 960 : 480 } }, audio: false });
+        const cameraRequest = navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: mode === 'ktp' ? 'environment' : 'user' }, width: { ideal: mode === 'ktp' ? 1920 : 640 }, height: { ideal: mode === 'ktp' ? 1440 : 480 } }, audio: false });
         let cameraRequestAbandoned = false;
         cameraRequest.then((lateStream) => { if (cameraRequestAbandoned || !active) lateStream.getTracks().forEach((track) => track.stop()); }).catch(() => {});
         stream = await withTimeout(cameraRequest.catch((error) => { throw error; }).then((value) => value), 20000, 'Permintaan kamera terlalu lama. Periksa izin kamera browser, lalu coba buka kamera lagi.').catch((error) => { cameraRequestAbandoned = true; throw error; });
@@ -144,7 +144,9 @@ function KycCamera({ mode, onClose, onCapture }) {
     const context = canvas.getContext('2d', { alpha: false });
     if (!context) { setError('Kamera tidak dapat mengambil gambar di perangkat ini.'); return; }
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+    const encode = (quality) => new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    let blob = await encode(mode === 'ktp' ? 0.95 : 0.92);
+    if (mode === 'ktp' && blob?.size > 7.5 * 1024 * 1024) blob = await encode(0.88);
     if (!blob) { setError('Foto tidak berhasil diambil. Coba lagi.'); return; }
     onCapture(new File([blob], `${mode === 'ktp' ? 'foto-ktp' : 'selfie'}-${Date.now()}.jpg`, { type: 'image/jpeg' }), mode, mode === 'selfie' && liveOverride);
   }
@@ -271,14 +273,18 @@ function KycPage() {
     finally { try { await worker?.terminate(); } catch {} }
   }
   async function persistKtpDraft(file) {
-    if (ktpSavePromiseRef.current) return ktpSavePromiseRef.current;
+    const pendingSave = ktpSavePromiseRef.current;
+    if (pendingSave) {
+      if (pendingSave.file === file) return pendingSave.promise;
+      return pendingSave.promise.catch(() => {}).then(() => persistKtpDraft(file));
+    }
     const data = new FormData(); data.set('stage', 'ktp'); data.set('ktp_file', file);
     setKtpSaving(true); setKtpSaved(false);
     const savePromise = authApi.saveKycDraft(data)
       .then((result) => { setKyc((current) => ({ ...current, ...result.data })); setKtpSaved(true); return result; })
       .catch((error) => { setKtpSaved(false); throw error; })
-      .finally(() => { ktpSavePromiseRef.current = null; setKtpSaving(false); });
-    ktpSavePromiseRef.current = savePromise;
+      .finally(() => { if (ktpSavePromiseRef.current?.promise === savePromise) { ktpSavePromiseRef.current = null; setKtpSaving(false); } });
+    ktpSavePromiseRef.current = { file, promise: savePromise };
     return savePromise;
   }
   async function onCameraCapture(file, mode, live) {
