@@ -14,6 +14,9 @@ export default defineConfig({
       output: {
         entryFileNames: 'app.js',
         assetFileNames: (asset) => asset.name?.endsWith('.css') ? 'style.css' : 'assets/[name][extname]',
+        manualChunks(id) {
+          return id.replace(/\\/g, '/').includes('/src/runtime.jsx') ? 'shared-runtime' : undefined;
+        },
       },
     },
   },

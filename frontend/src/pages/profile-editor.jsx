@@ -1,4 +1,4 @@
-import * as runtime from '../main.jsx';
+import * as runtime from '../runtime.jsx';
 const { React, useState, authApi, assetUrl } = runtime;
 
 export default function ProfileEditor({ customer, onSave, section = 'all' }) {

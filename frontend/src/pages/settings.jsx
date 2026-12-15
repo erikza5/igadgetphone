@@ -1,4 +1,4 @@
-import * as runtime from '../main.jsx';
+import * as runtime from '../runtime.jsx';
 import ProfileEditor from './profile-editor.jsx';
 
 const { React, useContext, useEffect, useState, authApi, routeHref, AdminSessionContext, LoadingState } = runtime;
