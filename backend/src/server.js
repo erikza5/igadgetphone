@@ -514,16 +514,19 @@ app.post('/api/v2/verification/kyc/draft/', auth, upload.fields([{ name: 'ktp_fi
     }
     if (stage === 'selfie') {
       if (c.status_kyc === 'terverifikasi') return fail(res, 'Akun ini sudah terverifikasi.', 409);
-      if (!c.ktp_file || !asBool(c.ocr_completed) || !asBool(data.liveness_passed) || !asBool(c.kyc_consent_at)) return fail(res, 'Selesaikan foto e-KTP, OCR, persetujuan, dan tantangan liveness terlebih dahulu.');
+      const livenessPassed = asBool(data.liveness_passed);
+      const manualReview = asBool(data.manual_review);
+      if (!c.ktp_file || !asBool(c.ocr_completed) || (!livenessPassed && !manualReview) || !asBool(c.kyc_consent_at)) return fail(res, 'Selesaikan data e-KTP dan persetujuan terlebih dahulu.');
       if (nik.length !== 16 || !fullName || !phone || !district || !address) return fail(res, 'Lengkapi data e-KTP, kontak, dan alamat terlebih dahulu.');
       if (!file) return fail(res, 'Selfie kamera belum diterima. Ulangi pengiriman foto.');
       const saved = await putMedia({ file, ownerId: c.id, kind: 'selfie', isPrivate: true }); uploadedKey = saved.key;
       const rawScore = String(data.face_score ?? '').trim(); const parsedScore = rawScore === '' ? null : Number(rawScore);
       const faceScore = Number.isFinite(parsedScore) && parsedScore >= 0 && parsedScore <= 100 ? parsedScore : null;
-      const { rows } = await query(`UPDATE accounts_customers SET selfie_file=$1,face_score=$2,liveness_passed=true,ocr_completed=true,status_kyc='menunggu',catatan_kyc=''
-        WHERE id=$3 RETURNING *`, [saved.key, faceScore, c.id]);
+      const { rows } = await query(`UPDATE accounts_customers SET selfie_file=$1,face_score=$2,liveness_passed=$3,ocr_completed=true,status_kyc='menunggu',catatan_kyc=''
+        WHERE id=$4 RETURNING *`, [saved.key, faceScore, livenessPassed, c.id]);
       if (c.selfie_file) await query('DELETE FROM app_media WHERE media_key=$1 AND owner_id=$2', [c.selfie_file, c.id]);
-      await notifyAdmins('kyc_review', 'Pengajuan e-KYC menunggu', `${fullName} mengirim dokumen e-KYC untuk ditinjau.`, '?view=admin&section=users&users_view=kyc');
+      notifyAdmins('kyc_review', 'Pengajuan e-KYC menunggu', `${fullName} mengirim dokumen e-KYC untuk ditinjau.`, '?view=admin&section=users&users_view=kyc')
+        .catch((error) => console.error('Pemberitahuan e-KYC gagal:', error.message));
       return send(res, 200, { ok: true, message: 'Foto selfie tersimpan. Pengajuan Anda menunggu pemeriksaan admin dalam waktu kurang dari 1×24 jam.', data: { ...publicCustomer(rows[0]), status_kyc: 'menunggu', has_ktp: true, has_selfie: true } });
     }
     return fail(res, 'Tahap penyimpanan e-KYC tidak dikenal.');
@@ -559,7 +562,8 @@ app.post('/api/v2/verification/kyc/', auth, upload.fields([{ name: 'ktp_file', m
       nik=$3,birth_place=$4,birth_date=$5,marital_status=$6,kecamatan=$7,alamat=$8,ktp_file=$9,selfie_file=$10,face_score=$11,
       liveness_passed=true,ocr_completed=true,kyc_consent_at=now(),status_kyc='menunggu',catatan_kyc='' WHERE id=$12 RETURNING *`,
     [fullName, phone, nik, birthPlace, birthDate, maritalStatus, district, address, ktp.key, selfie.key, score.toFixed(2), c.id]);
-    await notifyAdmins('kyc_review', 'Pengajuan e-KYC menunggu', `${fullName} mengirim dokumen e-KYC untuk ditinjau.`, '?view=admin&section=users&users_view=kyc');
+    notifyAdmins('kyc_review', 'Pengajuan e-KYC menunggu', `${fullName} mengirim dokumen e-KYC untuk ditinjau.`, '?view=admin&section=users&users_view=kyc')
+      .catch((error) => console.error('Pemberitahuan e-KYC gagal:', error.message));
     return send(res, 200, { ok: true, message: 'Dokumen e-KYC berhasil dikirim dan sedang menunggu pemeriksaan admin.', data: publicCustomer(rows[0]) });
   } catch (error) { if (error instanceof multer.MulterError || error.message?.startsWith('File ')) return fail(res, error.message); return next(error); }
 });

@@ -86,7 +86,7 @@ function KycCamera({ mode, onClose, onCapture }) {
             if (active) { setLivePassed(true); setStatus('Mengambil foto…'); captureRef.current?.(true); }
           }
         } catch (faceError) {
-          if (active) { setError('Pemeriksaan gagal. Tutup kamera lalu coba lagi.'); setStatus('Coba lagi.'); }
+          if (active) { setError(`Pemeriksaan otomatis gagal: ${faceError.message || 'model wajah tidak dapat dijalankan.'}`); setStatus('Anda dapat mengambil selfie untuk pemeriksaan manual.'); }
         }
       } catch (cameraError) { if (active) { setReady(false); setError(cameraError.name === 'NotAllowedError' ? 'Izin kamera belum diberikan. Izinkan kamera untuk situs ini, lalu buka ulang kamera.' : cameraError.message || 'Kamera tidak tersedia.'); } }
     }
@@ -109,7 +109,7 @@ function KycCamera({ mode, onClose, onCapture }) {
     <div className="kyc-camera-view"><video ref={videoRef} playsInline muted className={mode === 'selfie' ? 'is-mirrored' : ''}/><div className={`kyc-camera-guide guide-${mode}`} aria-hidden="true"><span/></div>{!ready && !error && <div className="kyc-camera-loading"><i className="fa-solid fa-spinner fa-spin"/> Membuka kamera…</div>}</div>
     <p className="kyc-camera-status" role="status">{status}</p>
     {error && <p className="notice-box" role="alert">{error}</p>}
-    <div className="kyc-camera-actions"><button className="button button-quiet" type="button" onClick={onClose}>Tutup kamera</button>{mode === 'ktp' ? <button className="button button-primary" type="button" disabled={!ready} onClick={() => capture()}>Ambil foto e-KTP</button> : <span className="kyc-camera-auto"><i className={livePassed ? 'fa-solid fa-circle-check' : 'fa-solid fa-spinner fa-spin'}/>{livePassed ? 'Selfie tersimpan otomatis' : 'Selfie diambil otomatis setelah gerakan cocok'}</span>}</div>
+    <div className="kyc-camera-actions"><button className="button button-quiet" type="button" onClick={onClose}>Tutup kamera</button>{mode === 'ktp' ? <button className="button button-primary" type="button" disabled={!ready} onClick={() => capture()}>Ambil foto e-KTP</button> : error ? <button className="button button-primary" type="button" disabled={!ready} onClick={() => capture(false)}>Ambil selfie untuk tinjauan admin</button> : <span className="kyc-camera-auto"><i className={livePassed ? 'fa-solid fa-circle-check' : 'fa-solid fa-spinner fa-spin'}/>{livePassed ? 'Selfie tersimpan otomatis' : 'Selfie diambil otomatis setelah gerakan cocok'}</span>}</div>
   </section>;
 }
 
@@ -203,12 +203,27 @@ function KycPage() {
     let worker;
     try {
       const tesseract = await loadKycOcr();
-      worker = await tesseract.createWorker('ind', 1, { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/ind@1.0.0/4.0.0_best_int', gzip: true });
-      const result = await worker.recognize(file);
+      const configs = [
+        { langPath: 'https://tessdata.projectnaptha.com/4.0.0_fast', workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js', corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.1', gzip: true },
+        { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/ind@1.0.0/4.0.0_best_int', workerPath: 'https://unpkg.com/tesseract.js@6.0.1/dist/worker.min.js', corePath: 'https://unpkg.com/tesseract.js-core@6.0.1', gzip: true },
+      ];
+      let result; let lastError;
+      for (const config of configs) {
+        try {
+          worker = await tesseract.createWorker('ind', 1, config);
+          result = await worker.recognize(file);
+          break;
+        } catch (error) {
+          lastError = error;
+          try { await worker?.terminate(); } catch {}
+          worker = null;
+        }
+      }
+      if (!result) throw lastError || new Error('Layanan OCR tidak merespons.');
       setOcrText(result.data.text || ''); extractKtpFields(result.data.text || '');
       setOcrComplete(true);
       setOcrStatus('Hasil OCR sudah dimasukkan sebagai saran. Cocokkan lagi dengan e-KTP sebelum mengirim.');
-    } catch (error) { setOcrStatus('OCR gagal dimuat. Isi data secara manual untuk melanjutkan, atau coba pembacaan ulang.'); }
+    } catch (error) { setOcrStatus(`OCR gagal: ${error.message || 'layanan tidak dapat dimuat.'} Isi data secara manual atau coba lagi.`); }
     finally { try { await worker?.terminate(); } catch {} }
   }
   async function persistKtpDraft(file) {
@@ -230,12 +245,11 @@ function KycPage() {
       catch (error) { setMessage(`Foto e-KTP belum tersimpan ke server: ${error.message} Ambil ulang atau buka kembali kamera untuk mencoba lagi.`); }
     }
     else {
-      if (!live) { URL.revokeObjectURL(preview); setMessage('Tantangan kedip belum selesai. Ulangi selfie untuk melanjutkan.'); return; }
-      setSelfieFile(file); setSelfiePreview(preview); setLivenessPassed(true); setScore(null); setKycStep(4); setCameraMode(''); setBusy(true); setMessage('Menyimpan selfie dan mengirim pengajuan...');
+      setSelfieFile(file); setSelfiePreview(preview); setLivenessPassed(Boolean(live)); setScore(null); setKycStep(4); setCameraMode(''); setBusy(true); setMessage(live ? 'Menyimpan selfie dan mengirim pengajuan...' : 'Pemeriksaan otomatis gagal. Mengirim selfie untuk tinjauan manual admin...');
       try {
-        const data = new FormData(); data.set('stage', 'selfie'); data.set('selfie_file', file); data.set('liveness_passed', 'true');
+        const data = new FormData(); data.set('stage', 'selfie'); data.set('selfie_file', file); data.set('liveness_passed', live ? 'true' : 'false'); data.set('manual_review', live ? 'false' : 'true');
         data.set('nik', nikValue); data.set('full_name', nameValue); data.set('phone', phoneValue); data.set('birth_place', birthPlaceValue); data.set('birth_date', birthDateValue); data.set('marital_status', maritalStatusValue); data.set('kecamatan', districtValue); data.set('alamat', addressValue);
-        const result = await authApi.saveKycDraft(data); setCustomer(result.data); setKyc((current) => ({ ...current, ...result.data })); setMessage('Pengajuan terkirim. Menunggu pemeriksaan admin kurang dari 24 jam.');
+        const result = await authApi.saveKycDraft(data); setCustomer(result.data); setKyc((current) => ({ ...current, ...result.data })); setMessage(live ? 'Pengajuan terkirim. Menunggu pemeriksaan admin kurang dari 24 jam.' : 'Selfie terkirim untuk pemeriksaan manual admin.');
       } catch (error) { setMessage(`Selfie belum terkirim: ${error.message} Foto tetap tersimpan di perangkat ini. Gunakan tombol kirim ulang untuk mencoba lagi.`); }
       finally { setBusy(false); }
     }

@@ -21,35 +21,60 @@ const routeHref = (view, query = {}) => {
 const AdminSessionContext = createContext({ isAdmin: false, customer: null, setCustomer: () => {} });
 
 let kycFaceApiPromise;
+function loadExternalScript({ selector, dataKey, globalName, urls, label }) {
+  if (window[globalName]) return Promise.resolve(window[globalName]);
+  const stale = document.querySelector(selector);
+  if (stale && stale.dataset.loaded !== 'true') stale.remove();
+  let lastError;
+  const attempt = (index) => {
+    if (window[globalName]) return Promise.resolve(window[globalName]);
+    if (index >= urls.length) return Promise.reject(lastError || new Error(`${label} tidak dapat dimuat.`));
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.dataset[dataKey] = 'true';
+      script.src = urls[index];
+      let timeout;
+      const cleanup = () => { window.clearTimeout(timeout); script.onload = null; script.onerror = null; };
+      script.onload = () => {
+        cleanup();
+        if (window[globalName]) { script.dataset.loaded = 'true'; resolve(window[globalName]); }
+        else { script.remove(); lastError = new Error(`${label} tidak tersedia setelah dimuat.`); attempt(index + 1).then(resolve, reject); }
+      };
+      script.onerror = () => { cleanup(); script.remove(); lastError = new Error(`${label} gagal dimuat dari CDN.`); attempt(index + 1).then(resolve, reject); };
+      timeout = window.setTimeout(() => { cleanup(); script.remove(); lastError = new Error(`${label} terlalu lama dimuat.`); attempt(index + 1).then(resolve, reject); }, 20000);
+      document.head.appendChild(script);
+    });
+  };
+  return attempt(0);
+}
+
 async function loadKycFaceApi(withRecognition = false) {
   if (!window.faceapi) {
-    if (!kycFaceApiPromise) kycFaceApiPromise = new Promise((resolve, reject) => {
-      const current = document.querySelector('script[data-ig-face-api]');
-      if (current) { if (current.dataset.loaded === 'true' && window.faceapi) resolve(); else { current.addEventListener('load', resolve, { once: true }); current.addEventListener('error', reject, { once: true }); } return; }
-      const script = document.createElement('script'); script.dataset.igFaceApi = 'true'; script.src = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js';
-      script.onload = () => { script.dataset.loaded = 'true'; resolve(); }; script.onerror = () => reject(new Error('Library pemeriksaan wajah tidak dapat dimuat.')); document.head.appendChild(script);
-    });
+    if (!kycFaceApiPromise) kycFaceApiPromise = loadExternalScript({ selector: 'script[data-ig-face-api]', dataKey: 'igFaceApi', globalName: 'faceapi', urls: ['https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js', 'https://unpkg.com/@vladmandic/face-api@1.7.15/dist/face-api.js'], label: 'Library pemeriksaan wajah' });
     try { await kycFaceApiPromise; } catch (error) { kycFaceApiPromise = null; throw error; }
   }
   const api = window.faceapi;
-  const modelPath = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model';
-  await Promise.all([
-    api.nets.ssdMobilenetv1.isLoaded ? Promise.resolve() : api.nets.ssdMobilenetv1.loadFromUri(modelPath),
-    api.nets.faceLandmark68Net.isLoaded ? Promise.resolve() : api.nets.faceLandmark68Net.loadFromUri(modelPath),
-    ...(withRecognition ? [api.nets.faceRecognitionNet.isLoaded ? Promise.resolve() : api.nets.faceRecognitionNet.loadFromUri(modelPath)] : []),
-  ]);
+  const modelPaths = ['https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model', 'https://unpkg.com/@vladmandic/face-api@1.7.15/model'];
+  let modelError;
+  for (const modelPath of modelPaths) {
+    try {
+      await Promise.all([
+        api.nets.ssdMobilenetv1.isLoaded ? Promise.resolve() : api.nets.ssdMobilenetv1.loadFromUri(modelPath),
+        api.nets.faceLandmark68Net.isLoaded ? Promise.resolve() : api.nets.faceLandmark68Net.loadFromUri(modelPath),
+        ...(withRecognition ? [api.nets.faceRecognitionNet.isLoaded ? Promise.resolve() : api.nets.faceRecognitionNet.loadFromUri(modelPath)] : []),
+      ]);
+      modelError = null;
+      break;
+    } catch (error) { modelError = error; }
+  }
+  if (modelError) throw new Error(`Model wajah gagal dimuat: ${modelError.message || 'jaringan tidak tersedia.'}`);
   return api;
 }
 
 let kycOcrPromise;
 async function loadKycOcr() {
   if (!window.Tesseract) {
-    if (!kycOcrPromise) kycOcrPromise = new Promise((resolve, reject) => {
-      const current = document.querySelector('script[data-ig-tesseract]');
-      if (current) { if (current.dataset.loaded === 'true' && window.Tesseract) resolve(); else { current.addEventListener('load', resolve, { once: true }); current.addEventListener('error', reject, { once: true }); } return; }
-      const script = document.createElement('script'); script.dataset.igTesseract = 'true'; script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
-      script.onload = () => { script.dataset.loaded = 'true'; resolve(); }; script.onerror = () => reject(new Error('Library OCR tidak dapat dimuat.')); document.head.appendChild(script);
-    });
+    if (!kycOcrPromise) kycOcrPromise = loadExternalScript({ selector: 'script[data-ig-tesseract]', dataKey: 'igTesseract', globalName: 'Tesseract', urls: ['https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js', 'https://unpkg.com/tesseract.js@6.0.1/dist/tesseract.min.js'], label: 'Library OCR' });
     try { await kycOcrPromise; } catch (error) { kycOcrPromise = null; throw error; }
   }
   return window.Tesseract;
