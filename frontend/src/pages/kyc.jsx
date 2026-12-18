@@ -58,7 +58,7 @@ function KycCamera({ mode, onClose, onCapture }) {
           const api = await loadKycFaceApi(false);
           if (!active) return;
           setStatus('Mencari wajah…');
-          let phase = 'center'; let phaseStartedAt = Date.now(); let baseline = 0; let baselineY = 0; let centerCount = 0; let openEyeBaseline = 0; let blinkDetected = false; let stillCount = 0; let lastFaceAt = Date.now(); let lastSsdAt = 0; let lastEnhancedAt = 0;
+          let phase = 'center'; let phaseStartedAt = Date.now(); let baseline = 0; let baselineY = 0; let centerCount = 0; let openEyeBaseline = 0; let blinkDetected = false; let movementDetected = false; let stillCount = 0; let lastFaceAt = Date.now(); let lastSsdAt = 0; let lastEnhancedAt = 0;
           const enhancementCanvas = document.createElement('canvas');
           const enhancementContext = enhancementCanvas.getContext('2d', { willReadFrequently: true });
           const distance2d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -114,10 +114,16 @@ function KycCamera({ mode, onClose, onCapture }) {
               if (centerCount >= 3) { phase = 'blink'; phaseStartedAt = Date.now(); setStatus('Kedipkan mata satu kali.'); }
             } else if (phase === 'blink') {
               if (openEyeBaseline > 0.08 && eyesOpen < openEyeBaseline * 0.68) { phase = 'blink-open'; phaseStartedAt = Date.now(); blinkDetected = true; setStatus('Bagus. Buka mata dan tatap kamera.'); }
-              else if (Date.now() - phaseStartedAt > 2500) { phase = 'still'; phaseStartedAt = Date.now(); setStatus('Wajah terdeteksi. Tahan posisi sebentar.'); }
+              else if (Date.now() - phaseStartedAt > 2500) { phase = 'move'; phaseStartedAt = Date.now(); setStatus('Gerakkan kepala sedikit ke samping.'); }
             } else if (phase === 'blink-open') {
               if (eyesOpen > openEyeBaseline * 0.82) { phase = 'still'; phaseStartedAt = Date.now(); setStatus('Diam dan tatap kamera.'); }
               else if (Date.now() - phaseStartedAt > 2500) { phase = 'still'; phaseStartedAt = Date.now(); setStatus('Wajah terdeteksi. Tahan posisi sebentar.'); }
+            } else if (phase === 'move') {
+              if (Math.abs(centerX - baseline) > 0.055 && Math.abs(centerY - baselineY) < 0.1) { phase = 'return'; phaseStartedAt = Date.now(); setStatus('Gerakan terdeteksi. Kembali ke tengah.'); }
+              else if (Date.now() - phaseStartedAt > 6000) { phaseStartedAt = Date.now(); setStatus('Gerakkan kepala sedikit lebih jauh ke samping.'); }
+            } else if (phase === 'return') {
+              if (Math.abs(centerX - baseline) < 0.04 && Math.abs(centerY - baselineY) < 0.07) { phase = 'still'; phaseStartedAt = Date.now(); movementDetected = true; setStatus('Gerakan terdeteksi. Tatap kamera.'); }
+              else if (Date.now() - phaseStartedAt > 5000) { phase = 'move'; phaseStartedAt = Date.now(); setStatus('Kembali ke tengah, lalu gerakkan kepala ke samping.'); }
             } else if (phase === 'still') {
               const eyesStable = openEyeBaseline <= 0.08 || eyesOpen > openEyeBaseline * 0.65;
               if (eyesStable && Math.abs(centerX - baseline) < 0.07 && Math.abs(centerY - baselineY) < 0.08) stillCount += 1;
@@ -127,7 +133,7 @@ function KycCamera({ mode, onClose, onCapture }) {
           }
           if (active && phase === 'countdown') {
             for (const count of ['2', '1']) { setStatus(`Foto diambil dalam ${count}…`); await wait(700); if (!active) break; }
-            if (active) { setLivePassed(blinkDetected); setStatus('Mengambil foto…'); captureRef.current?.(blinkDetected); }
+            if (active && (blinkDetected || movementDetected)) { setLivePassed(true); setStatus('Gerakan terverifikasi. Mengambil foto…'); captureRef.current?.(true); }
           }
         } catch (faceError) {
           if (active) { setError(`Pemeriksaan otomatis gagal: ${faceError.message || 'model wajah tidak dapat dijalankan.'}`); setStatus('Deteksi otomatis berhenti. Tutup kamera lalu coba lagi.'); }
@@ -287,6 +293,27 @@ function KycPage() {
     ktpSavePromiseRef.current = { file, promise: savePromise };
     return savePromise;
   }
+  async function calculateFaceScore(ktp, selfie) {
+    const api = await loadKycFaceApi(true);
+    const inspectFace = async (file, label) => {
+      if (!file?.type?.startsWith('image/')) throw new Error(`${label}: berkas gambar tidak tersedia.`);
+      const source = URL.createObjectURL(file);
+      try {
+        const image = new Image(); image.src = source;
+        await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => reject(new Error(`${label}: foto tidak dapat dibaca.`)); });
+        if (image.naturalWidth < 320 || image.naturalHeight < 240) throw new Error(`${label}: resolusi foto terlalu rendah.`);
+        const results = await api.detectAllFaces(image, new api.SsdMobilenetv1Options({ minConfidence: 0.2, maxResults: 3 }))
+          .withFaceLandmarks().withFaceDescriptors();
+        if (results.length !== 1) throw new Error(`${label}: sistem harus mendeteksi tepat satu wajah. Pastikan foto jelas dan hanya menampilkan satu orang.`);
+        const face = results[0];
+        if (face.detection.box.width < 20 || face.detection.box.height < 20) throw new Error(`${label}: wajah terlalu kecil atau buram untuk dihitung.`);
+        return face.descriptor;
+      } finally { URL.revokeObjectURL(source); }
+    };
+    const [a, b] = await Promise.all([inspectFace(ktp, 'Foto e-KTP'), inspectFace(selfie, 'Selfie')]);
+    const distance = api.euclideanDistance(a, b);
+    return Math.round(Math.max(0, Math.min(100, (1 - distance / 0.6) * 100)) * 100) / 100;
+  }
   async function onCameraCapture(file, mode, live) {
     const preview = URL.createObjectURL(file);
     if (mode === 'ktp') {
@@ -295,11 +322,17 @@ function KycPage() {
       catch (error) { setMessage(`Foto e-KTP belum tersimpan ke server: ${error.message} Ambil ulang atau buka kembali kamera untuk mencoba lagi.`); }
     }
     else {
-      setSelfieFile(file); setSelfiePreview(preview); setLivenessPassed(Boolean(live)); setScore(null); setKycStep(4); setCameraMode(''); setBusy(true); setMessage(live ? 'Menyimpan selfie dan mengirim pengajuan...' : 'Pemeriksaan otomatis gagal. Mengirim selfie untuk tinjauan manual admin...');
+      setSelfieFile(file); setSelfiePreview(preview); setLivenessPassed(Boolean(live)); setScore(null); setKycStep(4); setCameraMode(''); setBusy(true); setMessage('Menghitung indikator kecocokan wajah...');
       try {
+        if (!live) throw new Error('Gerakan wajah belum terverifikasi. Ulangi tantangan selfie otomatis.');
+        if (!ktpFile) throw new Error('Foto e-KTP tidak tersedia. Ambil ulang foto e-KTP sebelum selfie.');
+        const faceScore = await calculateFaceScore(ktpFile, file);
+        setScore(faceScore);
         const data = new FormData(); data.set('stage', 'selfie'); data.set('selfie_file', file); data.set('liveness_passed', live ? 'true' : 'false'); data.set('manual_review', live ? 'false' : 'true');
+        data.set('face_score', String(faceScore));
         data.set('nik', nikValue); data.set('full_name', nameValue); data.set('phone', phoneValue); data.set('birth_place', birthPlaceValue); data.set('birth_date', birthDateValue); data.set('marital_status', maritalStatusValue); data.set('kecamatan', districtValue); data.set('alamat', addressValue);
-        const result = await authApi.saveKycDraft(data); setCustomer(result.data); setKyc((current) => ({ ...current, ...result.data })); setMessage(live ? 'Pengajuan terkirim. Menunggu pemeriksaan admin kurang dari 24 jam.' : 'Selfie terkirim untuk pemeriksaan manual admin.');
+        setMessage('Pemeriksaan selesai. Mengirim selfie dan indikator ke admin...');
+        const result = await authApi.saveKycDraft(data); setCustomer(result.data); setKyc((current) => ({ ...current, ...result.data })); setMessage('Pengajuan terkirim. Menunggu pemeriksaan admin kurang dari 24 jam.');
       } catch (error) { setMessage(`Selfie belum terkirim: ${error.message} Foto tetap tersimpan di perangkat ini. Gunakan tombol kirim ulang untuk mencoba lagi.`); }
       finally { setBusy(false); }
     }
