@@ -14,10 +14,10 @@ if (-not (Test-Path (Join-Path $Frontend 'node_modules\vite'))) { throw 'Depende
 if (-not (Test-Path (Join-Path $Backend '.env'))) { throw 'backend/.env belum ada. Jalankan .\scripts\setup.ps1 dan isi DATABASE_URL.' }
 $BackendEnvText = Get-Content -LiteralPath (Join-Path $Backend '.env') -Raw
 if ($BackendEnvText -notmatch '(?m)^\s*DATABASE_URL\s*=\s*postgres(?:ql)?://[^\s#]+@[^\s#]+') {
-    throw 'Isi DATABASE_URL di backend/.env dengan connection string PostgreSQL Prisma sebelum menjalankan server.'
+    throw 'Isi DATABASE_URL di backend/.env dengan connection string PostgreSQL sebelum menjalankan server.'
 }
 if ($BackendEnvText -match 'DATABASE_URL\s*=\s*postgres(?:ql)?://USER:PASSWORD@HOST') {
-    throw 'Ganti contoh DATABASE_URL di backend/.env dengan connection string PostgreSQL Prisma sebelum menjalankan server.'
+    throw 'Ganti contoh DATABASE_URL di backend/.env dengan connection string PostgreSQL sebelum menjalankan server.'
 }
 
 $BackendListener = Get-NetTCPConnection -State Listen -LocalPort 8000 -ErrorAction SilentlyContinue
@@ -25,8 +25,8 @@ $FrontendListener = Get-NetTCPConnection -State Listen -LocalPort 5173 -ErrorAct
 if ($BackendListener) {
     try {
         $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/v2/health/' -TimeoutSec 3
-        if ($health.service -ne 'igadget-api') { throw 'Port 8000 masih digunakan backend lama. Hentikan proses Django/Python lalu jalankan ulang.' }
-    } catch { throw 'Port 8000 sudah digunakan. Hentikan server lama (Ctrl+C di terminal Django) sebelum menjalankan backend Node.' }
+        if ($health.service -ne 'igadget-api') { throw 'Port 8000 digunakan layanan lain. Hentikan layanan tersebut lalu jalankan ulang.' }
+    } catch { throw 'Port 8000 sudah digunakan. Hentikan proses yang memakai port tersebut sebelum menjalankan backend Node.' }
 } else {
     Start-Process -FilePath $NodeExe -ArgumentList @('src/server.js') -WorkingDirectory $Backend -WindowStyle Hidden
 }

@@ -1,12 +1,12 @@
 # iGadget API (Node.js)
 
-Backend runtime aplikasi adalah Node.js 22+, Express, dan PostgreSQL melalui `pg`. Semua endpoint React tetap berada di `/api/v2/`; data memakai tabel PostgreSQL yang sudah dibuat dan diisi sebelumnya.
+Backend runtime aplikasi adalah Node.js 22+, Express, dan PostgreSQL melalui `pg`. Prisma Postgres dapat digunakan sebagai penyedia PostgreSQL, tetapi aplikasi tidak menggunakan Prisma ORM. Semua endpoint React tetap berada di `/api/v2/`; tabel domain PostgreSQL harus sudah tersedia.
 
 ## Menjalankan lokal
 
 1. Pasang Node.js 22 atau lebih baru.
 2. Jalankan `npm install` di folder ini.
-3. Salin `.env.example` menjadi `.env`. Tempel connection string PostgreSQL Prisma ke `DATABASE_URL`, kemudian ganti `SESSION_SECRET` dengan nilai acak minimal 32 karakter.
+3. Salin `.env.example` menjadi `.env`. Isi `DATABASE_URL` dengan connection string PostgreSQL (misalnya dari Prisma Postgres; gunakan pooled host bila disarankan provider), kemudian ganti `SESSION_SECRET` dengan nilai acak minimal 32 karakter.
 4. Jalankan `npm run dev`. Server API berjalan di port 8000 dan memeriksa koneksi database saat startup.
 5. Dari folder proyek, jalankan `npm run dev` di `frontend/` atau gunakan `scripts/start-local.ps1` untuk membuka API dan frontend.
 

@@ -24,7 +24,7 @@ $Text = Get-Content -LiteralPath $BackendEnv -Raw
 $Additions = [Collections.Generic.List[string]]::new()
 if ($Text -notmatch '(?m)^\s*DATABASE_URL\s*=') {
     $Additions.Add('DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require')
-    Write-Warning 'DATABASE_URL ditambahkan sebagai contoh. Ganti dengan connection string Prisma Anda.'
+    Write-Warning 'DATABASE_URL ditambahkan sebagai contoh. Ganti dengan connection string PostgreSQL Anda (misalnya Prisma Postgres).'
 }
 if ($Text -notmatch '(?m)^\s*SESSION_SECRET\s*=') {
     $Bytes = New-Object byte[] 48
@@ -62,6 +62,6 @@ try {
 
 $EnvText = Get-Content -LiteralPath $BackendEnv -Raw
 if ($EnvText -match 'DATABASE_URL=postgresql://USER:PASSWORD@') {
-    Write-Warning 'Isi DATABASE_URL di backend/.env dengan connection string Prisma sebelum menjalankan backend.'
+    Write-Warning 'Isi DATABASE_URL di backend/.env dengan connection string PostgreSQL sebelum menjalankan backend.'
 }
 Write-Host 'Setup dependency Node.js selesai. Jalankan .\scripts\start-local.ps1 setelah DATABASE_URL di backend/.env terisi.' -ForegroundColor Green

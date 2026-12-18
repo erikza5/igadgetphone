@@ -50,7 +50,6 @@ export default function ProfileEditor({ customer, onSave, section = 'all' }) {
   }
   return <>
     {section !== 'contact' && <form className="form-card account-form-card" onSubmit={submit} encType="multipart/form-data">
-      <span className="account-card-icon"><i className="fa-regular fa-id-card" /></span><h2>Informasi pribadi</h2><p>Perbarui nama dan foto profil akun Anda.</p>
       <label className="profile-upload-card" htmlFor="profilePhotoUpload"><input id="profilePhotoUpload" className="profile-photo-input-hidden" type="file" name="profile_photo" accept="image/jpeg,image/png,image/webp" onChange={previewFile} /><span className="profile-upload-avatar-wrap">{preview ? <img className="profile-photo-preview" src={preview} alt="Foto profil Anda" /> : <span className="profile-photo-preview profile-photo-placeholder"><i className="fa-regular fa-user" /></span>}<span className="profile-avatar-badge" aria-hidden="true"><i className="fa-solid fa-camera" /></span></span><span className="profile-upload-info"><b>Ubah Foto Profil</b><small>{fileLabel}</small><span className="profile-upload-cta"><i className="fa-solid fa-cloud-arrow-up" /> Pilih Foto Baru</span></span></label>
       <label>Nama lengkap<input name="full_name" defaultValue={customer.full_name} required maxLength="120" /></label>
       <label>Username<input value={customer.username} disabled readOnly /></label>

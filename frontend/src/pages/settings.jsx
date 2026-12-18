@@ -3,7 +3,7 @@ import ProfileEditor from './profile-editor.jsx';
 
 const { React, useContext, useEffect, useState, authApi, routeHref, AdminSessionContext, LoadingState } = runtime;
 
-function AccountSettingsFrame({ title, subtitle, icon, children }) {
+function AccountSettingsFrame({ title, subtitle, icon, hideTitle = false, children }) {
   const { setCustomer: setSessionCustomer } = useContext(AdminSessionContext);
   const [customer, setCustomer] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -27,12 +27,12 @@ function AccountSettingsFrame({ title, subtitle, icon, children }) {
   }
 
   return <main className="flow-page kyc-page account-settings-page">
-    <section className="flow-card kyc-card account-settings-card">
+    <section className="flow-card kyc-card account-settings-card" aria-label={title}>
       <div className="kyc-card-top">
         <a className="kyc-back-link" href={routeHref('account')}><i className="fa-solid fa-arrow-left" />Kembali ke Akun</a>
-        <div className="kyc-card-title"><b>{title}</b><small>Pengaturan akun</small></div>
+        <div className="kyc-card-title"><b className={hideTitle ? 'account-settings-visually-hidden' : undefined}>{title}</b><small>Pengaturan akun</small></div>
       </div>
-      <div className="account-settings-page-heading"><span><i className={`fa-solid ${icon}`} /></span><div><h1>{title}</h1><p>{subtitle}</p></div></div>
+      <div className="account-settings-page-heading"><span><i className={`fa-solid ${icon}`} /></span><div><h1 className={hideTitle ? 'account-settings-visually-hidden' : undefined}>{title}</h1><p>{subtitle}</p></div></div>
       {loading && <LoadingState label="Memuat pengaturan akun" variant="form" />}
       {!loading && !customer && <div className="form-card account-settings-login"><p>{error || 'Masuk untuk membuka pengaturan akun.'}</p><a className="button button-primary" href={routeHref('login')}>Masuk</a></div>}
       {!loading && customer && children(customer, saveCustomer)}
@@ -78,7 +78,7 @@ function Preferences({ customer }) {
 
 export default function AccountSettingsPage() {
   const section = new URLSearchParams(window.location.search).get('view');
-  if (section === 'account-info') return <AccountSettingsFrame title="Informasi Pribadi" subtitle="Perbarui nama, foto profil, dan nomor WhatsApp Anda." icon="fa-user-pen">{(customer, save) => <ProfileEditor customer={customer} onSave={save} />}</AccountSettingsFrame>;
+  if (section === 'account-info') return <AccountSettingsFrame title="Informasi Pribadi" subtitle="Perbarui nama, foto profil, dan nomor WhatsApp Anda." icon="fa-user-pen" hideTitle>{(customer, save) => <ProfileEditor customer={customer} onSave={save} />}</AccountSettingsFrame>;
   if (section === 'account-security') return <AccountSettingsFrame title="Keamanan Akun" subtitle="Periksa status keamanan dan jaga akses akun Anda." icon="fa-shield-halved">{(customer) => <div className="account-security-settings"><article className="form-card account-form-card"><span className="account-card-icon"><i className="fa-solid fa-lock" /></span><h2>Status akun</h2><dl><div><dt>Username</dt><dd>@{customer.username}</dd></div><div><dt>WhatsApp</dt><dd>{customer.wa_verified ? 'Terverifikasi' : 'Belum diverifikasi'}</dd></div><div><dt>Status akses</dt><dd>{customer.account_status === 'active' ? 'Aktif' : customer.account_status || 'Aktif'}</dd></div></dl></article><article className="form-card account-form-card"><span className="account-card-icon light"><i className="fa-solid fa-shield-halved" /></span><h2>Lindungi akun Anda</h2><p>Jangan bagikan kata sandi atau kode OTP kepada siapa pun. Kode OTP hanya digunakan untuk memverifikasi nomor WhatsApp Anda.</p><p>Untuk bantuan pemulihan kata sandi, hubungi admin agar kepemilikan akun dapat diperiksa.</p><a className="button button-light-blue" href={routeHref('help')}>Buka pusat bantuan</a></article></div>}</AccountSettingsFrame>;
   if (section === 'account-preferences') return <AccountSettingsFrame title="Preferensi" subtitle="Atur bahasa, tema, dan tampilan aplikasi." icon="fa-sliders">{(customer) => <Preferences customer={customer} />}</AccountSettingsFrame>;
   return <AccountSettingsFrame title="Bantuan & lainnya" subtitle="Informasi layanan dan dukungan akun." icon="fa-circle-info">{() => <div className="account-security-settings"><article className="form-card account-form-card"><span className="account-card-icon"><i className="fa-solid fa-mobile-screen-button" /></span><h2>Tentang iGadget Phone</h2><p>iGadget Phone membantu Anda menyewa iPhone untuk kebutuhan pribadi, pekerjaan, dan acara di Sumenep.</p><a className="button button-light-blue" href={routeHref('units')}>Lihat unit tersedia</a></article><article className="form-card account-form-card"><span className="account-card-icon light"><i className="fa-regular fa-circle-question" /></span><h2>Butuh bantuan?</h2><p>Temukan jawaban tentang booking dan akun, atau hubungi tim dukungan.</p><a className="button button-primary" href={routeHref('help')}>Pusat bantuan</a></article></div>}</AccountSettingsFrame>;
