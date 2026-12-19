@@ -26,6 +26,7 @@ const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173,http:
   .split(',').map((value) => value.trim()).filter(Boolean);
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('OK'));
 app.use(compression());
 // A same-origin page does not need CORS. Treat the request as same-origin only
 // when its Origin host and scheme match the actual (proxy-aware) request host.
