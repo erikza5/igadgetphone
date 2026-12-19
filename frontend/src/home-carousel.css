@@ -35,11 +35,7 @@
   display: flex;
   align-items: center;
   gap: 0;
-  padding: 3px 5px;
-  border: 1px solid rgba(255,255,255,.16);
-  border-radius: 999px;
-  background: rgba(8,24,48,.24);
-  backdrop-filter: blur(8px);
+  padding: 0;
   transform: translateX(-50%);
 }
 

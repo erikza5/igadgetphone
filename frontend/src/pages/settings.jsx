@@ -27,11 +27,10 @@ function AccountSettingsFrame({ title, subtitle, icon, children }) {
     setSessionCustomer(updated);
   }
 
-  return <main className="flow-page kyc-page account-settings-page">
-    <section className="flow-card kyc-card account-settings-card">
-      <div className="kyc-card-top">
-        <a className="kyc-back-link" href={routeHref('account')}><i className="fa-solid fa-arrow-left" />Kembali ke Akun</a>
-        <div className="kyc-card-title"><b>{title}</b><small>Pengaturan akun</small></div>
+  return <main className="flow-page account-settings-page">
+    <section className="account-settings-card">
+      <div className="account-settings-top">
+        <a className="account-settings-back" href={routeHref('account')}><i className="fa-solid fa-arrow-left" />Kembali ke Akun</a>
       </div>
       <div className="account-settings-page-heading"><span><i className={`fa-solid ${icon}`} /></span><div><h1>{title}</h1><p>{subtitle}</p></div></div>
       {loading && <LoadingState label="Memuat pengaturan akun" variant="form" />}
