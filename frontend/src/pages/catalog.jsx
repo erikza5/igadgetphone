@@ -1,3 +1,4 @@
+import { Icon } from '../icons.jsx';
 import * as runtime from '../runtime.jsx';
 const { React, createPortal, createContext, createRoot, useContext, useEffect, useMemo, useRef, useState, adminApi, apiUrl, assetUrl, authApi, bookingApi, getCatalog, notificationApi, paymentApi, rupiah, DialogProvider, useAppDialog, installLanguageSupport, logoLight, logoDark, ktpExampleWrong, ktpExampleCorrect, homeBanner, homeBannerTwo, homeBannerThree, heroFrames, CustomSelect, DisclosureMotion, Brand, AdminSessionProvider, SiteChrome, SiteShell, NotificationCenter, LoadingState, RentalTimer, booking_status, UnitEditor, PromoEditor, CookieConsent, App, DEV, routeHref, AdminSessionContext } = runtime;
 
@@ -41,7 +42,7 @@ function CatalogPage() {
 
   return <SiteShell view="units"><main className="page-shell app-page">
     <form className="catalog-tools" method="get" onSubmit={search}>
-      <label className="search-box"><i className="fa-solid fa-magnifying-glass" aria-hidden="true" /><input name="q" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari model iPhone..." /></label>
+      <label className="search-box"><Icon className="fa-solid fa-magnifying-glass" aria-hidden="true" /><input name="q" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari model iPhone..." /></label>
       <CustomSelect name="series" ariaLabel="Filter seri" value={series} onChange={(event) => setSeries(event.target.value)}><option value="">Semua seri</option><option value="Basic">Basic</option><option value="Pro">Pro</option></CustomSelect>
       <button className="button button-primary" type="submit">Cari</button>
     </form>
@@ -53,16 +54,16 @@ function CatalogPage() {
       const canBook = rate1h > 0 || dailyRate > 0;
       return <article className="unit-card catalog-unit" key={unit.id}>
         <div className={`unit-visual ${unit.series === 'Pro' ? 'phone-purple' : ''} ${unit.image_path ? 'has-photo' : ''}`}>
-          {unit.image_path ? <img className="unit-photo" src={assetUrl(unit.image_path)} alt={`Foto ${unit.name}`} loading={index < 3 ? 'eager' : 'lazy'} fetchPriority={index === 0 ? 'high' : 'auto'} decoding="async" /> : <div className="no-unit-photo"><i className="fa-regular fa-image" /><span>Foto belum diunggah</span></div>}
+          {unit.image_path ? <img className="unit-photo" src={assetUrl(unit.image_path)} alt={`Foto ${unit.name}`} loading={index < 3 ? 'eager' : 'lazy'} fetchPriority={index === 0 ? 'high' : 'auto'} decoding="async" /> : <div className="no-unit-photo"><Icon className="fa-regular fa-image" /><span>Foto belum diunggah</span></div>}
           <span className="unit-tag">{unit.series || 'iPhone'}</span>
         </div>
         <div className="unit-details"><div><h3>{unit.name}</h3><p>{[unit.color, unit.storage].filter(Boolean).join(' \u00b7 ')}</p></div>{available < 1 && <span className="unit-stock-empty">Stok habis</span>}</div>
         <div className="unit-price">
           {rate1h > 0 ? <><div className="unit-price-main"><strong>{rupiah(rate1h)}</strong><span>/ jam</span></div>{dailyRate > 0 && <small className="unit-price-sub">{rupiah(dailyRate)} / 24 jam</small>}</> : dailyRate > 0 ? <div className="unit-price-main"><strong>{rupiah(dailyRate)}</strong><span>/ 24 jam</span></div> : <div className="unit-price-main"><strong>Hubungi admin</strong></div>}
         </div>
-        {available < 1 ? <span className="button button-light-blue unit-cta" aria-disabled="true">Stok habis</span> : canBook ? <a className="button button-primary unit-cta" href={routeHref('booking', { unit: unit.id })}>Pilih unit <i className="fa-solid fa-arrow-right" /></a> : <span className="button button-light-blue unit-cta">Hubungi admin</span>}
+        {available < 1 ? <span className="button button-light-blue unit-cta" aria-disabled="true">Stok habis</span> : canBook ? <a className="button button-primary unit-cta" href={routeHref('booking', { unit: unit.id })}>Pilih unit <Icon className="fa-solid fa-arrow-right" /></a> : <span className="button button-light-blue unit-cta">Hubungi admin</span>}
       </article>;
-    })}</div> : status === 'ready' && <div className="empty-state"><i className="fa-solid fa-mobile-screen-button" /><h2>Belum ada unit tersedia</h2><p>Silakan cek kembali nanti.</p></div>}
+    })}</div> : status === 'ready' && <div className="empty-state"><Icon className="fa-solid fa-mobile-screen-button" /><h2>Belum ada unit tersedia</h2><p>Silakan cek kembali nanti.</p></div>}
   </main></SiteShell>;
 }
 

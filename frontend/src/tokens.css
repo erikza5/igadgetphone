@@ -102,6 +102,9 @@ html[data-theme="dark"] {
 }
 
 /* Shared accessible utility */
+.ui-icon{width:1em;height:1em;display:block;flex:none;stroke-width:2}
+.ui-icon-spin{animation:ui-icon-spin .85s linear infinite}
+@keyframes ui-icon-spin{to{transform:rotate(360deg)}}
 .sr-only {
   position: absolute;
   width: 1px;

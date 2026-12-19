@@ -1,3 +1,4 @@
+import { Icon } from '../icons.jsx';
 import * as runtime from '../runtime.jsx';
 const { React, createPortal, createContext, createRoot, useContext, useEffect, useMemo, useRef, useState, adminApi, apiUrl, assetUrl, authApi, bookingApi, getCatalog, notificationApi, paymentApi, rupiah, DialogProvider, useAppDialog, installLanguageSupport, logoLight, logoDark, ktpExampleWrong, ktpExampleCorrect, homeBanner, homeBannerTwo, homeBannerThree, heroFrames, CustomSelect, DisclosureMotion, Brand, AdminSessionProvider, SiteChrome, SiteShell, NotificationCenter, LoadingState, RentalTimer, booking_status, UnitEditor, PromoEditor, CookieConsent, App, DEV, routeHref, AdminSessionContext } = runtime;
 
@@ -45,7 +46,7 @@ function PromosPage() {
             </div>
           </article>;
         })}
-      </div> : !error && <div className="empty-state"><i className="fa-solid fa-ticket" /><h2>{promos.length ? 'Tidak ada voucher di kategori ini' : 'Belum ada promo aktif'}</h2><p>{promos.length ? 'Pilih kategori lain untuk melihat promo.' : 'Promo baru akan muncul di sini.'}</p></div>}
+      </div> : !error && <div className="empty-state"><Icon className="fa-solid fa-ticket" /><h2>{promos.length ? 'Tidak ada voucher di kategori ini' : 'Belum ada promo aktif'}</h2><p>{promos.length ? 'Pilih kategori lain untuk melihat promo.' : 'Promo baru akan muncul di sini.'}</p></div>}
     </main>
   </SiteShell>;
 }

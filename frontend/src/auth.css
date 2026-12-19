@@ -549,7 +549,7 @@
                 line-height: 1.45;
             }
 
-            .auth-shell .desktop-auth-kicker i {
+            .auth-shell .desktop-auth-kicker .ui-icon {
                 order: -1;
                 display: grid;
                 width: 64px;
@@ -586,7 +586,7 @@
                 text-align: center;
             }
 
-            .auth-shell .desktop-auth-benefits i {
+            .auth-shell .desktop-auth-benefits .ui-icon {
                 display: block;
                 margin-bottom: 6px;
                 color: var(--brand);
