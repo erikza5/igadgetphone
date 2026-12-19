@@ -18,10 +18,10 @@
       "purpose": "any"
     },
     {
-      "src": "assets/img/logo-light.png",
-      "sizes": "any",
-      "type": "image/png",
-      "purpose": "any maskable"
+      "src": "assets/img/favicon.webp",
+      "sizes": "128x128",
+      "type": "image/webp",
+      "purpose": "any"
     }
   ]
 }
