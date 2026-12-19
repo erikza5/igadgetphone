@@ -1,0 +1,156 @@
+/* ==========================================================================
+   iGadget Phone — Unified Design Tokens
+   Single source of truth for palette, typography, spacing, radius, shadows.
+   Standardized breakpoints (used across stylesheets):
+     --bp-sm: 480px   (compact phone)
+     --bp-md: 640px   (phone)
+     --bp-lg: 768px   (tablet)
+     --bp-xl: 1024px  (desktop)
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* Brand & palette */
+  --navy: #071b3d;
+  --navy-2: #0b2c61;
+  --blue: #168cff;
+  --blue-hover: #0e7be8;
+  --blue-soft: #e8f4ff;
+  --cyan: #61dfff;
+
+  /* Surfaces & neutrals */
+  --canvas: #f5f7fb;
+  --surface: #ffffff;
+  --surface-soft: #f5f8fc;
+  --surface-muted: #f2f5f9;
+  --ink: #14233d;
+  --ink-secondary: #53657f;
+  --muted: #7f8da3;
+  --line: #e8edf5;
+  --line-strong: #d6e0ed;
+
+  /* Semantic feedback */
+  --success: #168353;
+  --success-bg: #e9f8f0;
+  --success-border: #c9efd9;
+  --warning: #a46a07;
+  --warning-bg: #fff4db;
+  --warning-border: #f5dfae;
+  --danger: #b33b33;
+  --danger-bg: #fff0ef;
+  --danger-border: #f0d5d1;
+
+  /* Typography */
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radii */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 22px;
+  --radius-pill: 999px;
+
+  /* Shadows */
+  --shadow-sm: 0 4px 14px rgba(15, 38, 76, 0.04);
+  --shadow: 0 14px 38px rgba(15, 38, 76, 0.08);
+  --shadow-lg: 0 18px 45px rgba(12, 51, 109, 0.14);
+
+  /* Focus ring */
+  --focus-ring: 0 0 0 3px rgba(22, 140, 255, 0.16);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --canvas: #030d22;
+  --surface: #0b1f3a;
+  --surface-soft: #102744;
+  --surface-muted: #07172f;
+  --ink: #eef5ff;
+  --ink-secondary: #c2d0e4;
+  --muted: #8ea5c7;
+  --line: #1d3c63;
+  --line-strong: #28527c;
+
+  --blue-soft: #12365d;
+
+  --success: #58d69a;
+  --success-bg: #0d2a27;
+  --success-border: #22584b;
+  --warning: #f5c45e;
+  --warning-bg: #302817;
+  --warning-border: #65512b;
+  --danger: #ffb4ac;
+  --danger-bg: #321d24;
+  --danger-border: #633842;
+
+  --shadow-sm: 0 5px 16px rgba(0, 0, 0, 0.14);
+  --shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  --shadow-lg: 0 18px 42px rgba(0, 0, 0, 0.32);
+}
+
+/* Shared accessible utility */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Booking & Checkout helper classes (replacing inline styles) */
+.co-delivery-grid {
+  margin-bottom: 14px;
+}
+
+.co-field-last {
+  margin-bottom: 0;
+}
+
+.co-voucher-input-row {
+  display: flex;
+  gap: 8px;
+}
+
+.co-voucher-apply-btn {
+  min-height: 42px;
+  padding: 0 14px;
+}
+
+.co-voucher-msg {
+  margin-top: 4px;
+  display: block;
+  color: var(--muted);
+}
+
+.co-voucher-msg.is-applied {
+  color: var(--success);
+}
+
+.co-voucher-terms {
+  margin-top: 6px;
+  display: block;
+  color: var(--muted);
+}
+
+.co-summary-discount,
+.co-summary-discount b {
+  color: var(--success);
+}

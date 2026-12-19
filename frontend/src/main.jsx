@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DialogProvider } from './dialogs.jsx';
 import { installLanguageSupport } from './i18n.js';
+import './tokens.css';
 import './style.css';
 import './legacy.css';
 import './notifications.css';

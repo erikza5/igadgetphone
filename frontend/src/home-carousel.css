@@ -105,7 +105,7 @@
 .home-hero-dot:not(.is-active):hover { transform: scale(1.18); }
 .home-hero-dot:not(.is-active):hover::before { background: #fff; box-shadow: 0 0 7px rgba(255,255,255,.6); }
 
-@media (max-width: 650px) {
+@media(max-width:640px) {
   .home-hero-carousel { border-radius: 15px; }
   .home-hero-dots { bottom: 9px; }
 }

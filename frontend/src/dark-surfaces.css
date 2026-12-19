@@ -1,3 +1,4 @@
+/* Dark theme surface refinements driven by unified tokens in tokens.css */
 html[data-theme="dark"] .flow-card,
 html[data-theme="dark"] .booking-item,
 html[data-theme="dark"] .booking-total-card,
@@ -6,7 +7,7 @@ html[data-theme="dark"] .qris-string {
   background: linear-gradient(145deg, #0e2647, #091a33);
   border-color: var(--line);
   color: var(--ink);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, .18);
+  box-shadow: var(--shadow);
 }
 
 html[data-theme="dark"] .flow-card h1,
@@ -30,26 +31,26 @@ html[data-theme="dark"] .booking-total-card small {
 }
 
 html[data-theme="dark"] .flow-form label {
-  color: #c2d0e4;
+  color: var(--ink-secondary);
 }
 
 html[data-theme="dark"] .flow-form input,
 html[data-theme="dark"] .flow-form select,
 html[data-theme="dark"] .flow-form textarea {
-  background: #07172f;
-  border-color: #20466f;
-  color: #eef5ff;
+  background: var(--surface-muted);
+  border-color: var(--line-strong);
+  color: var(--ink);
 }
 
 html[data-theme="dark"] .flow-form input::placeholder,
 html[data-theme="dark"] .flow-form textarea::placeholder {
-  color: #8ea5c7;
+  color: var(--muted);
   opacity: 1;
 }
 
 html[data-theme="dark"] .flow-form select option {
-  background: #0b1f3a;
-  color: #eef5ff;
+  background: var(--surface);
+  color: var(--ink);
 }
 
 html[data-theme="dark"] .flow-card .button-dark,
@@ -57,23 +58,23 @@ html[data-theme="dark"] .flow-card .button-dark:hover {
   border-color: transparent;
   background: linear-gradient(110deg, #20aaf4, #65e0ff);
   color: #03182d;
-  box-shadow: 0 6px 20px rgba(27, 174, 240, .24);
+  box-shadow: 0 6px 20px rgba(27, 174, 240, 0.24);
 }
 
 html[data-theme="dark"] .flow-card .notice-box {
-  background: #102744;
-  border-color: #28527c;
-  color: #d7e6f7;
+  background: var(--surface-soft);
+  border-color: var(--line-strong);
+  color: var(--ink-secondary);
 }
 
 html[data-theme="dark"] .flow-card .form-error {
-  background: #321d24;
-  border-color: #633842;
-  color: #ffb4ac;
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger);
 }
 
 html[data-theme="dark"] .flow-card .button-quiet {
-  background: #102744;
-  border-color: #28527c;
-  color: #d7e6f7;
+  background: var(--surface-soft);
+  border-color: var(--line-strong);
+  color: var(--ink-secondary);
 }
