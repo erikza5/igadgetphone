@@ -65,6 +65,7 @@ app.use('/assets', express.static(path.join(projectDir, 'assets'), {
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 3 } });
 const csrfNames = ['POST', 'PUT', 'PATCH', 'DELETE'];
 const otpAttempts = new Map();
+const passwordOtpAttempts = new Map();
 const publicUnitMediaCache = new Map();
 let publicUnitMediaWarmPromise = null;
 const pushPublicKey = process.env.VAPID_PUBLIC_KEY || '';
@@ -138,6 +139,8 @@ app.use('/api/v2', (req, res, next) => req.path === '/payments/midtrans/webhook/
 function publicCustomer(row) {
   return { id: row.id, full_name: row.full_name, username: row.username, email: row.email, role: row.role,
     account_status: row.account_status || 'active', phone: row.phone || '', wa_verified: !!row.wa_verified,
+    birth_place: row.birth_place || '', birth_date: row.birth_date ? new Date(row.birth_date).toISOString().slice(0, 10) : '',
+    marital_status: row.marital_status || '', kecamatan: row.kecamatan || '', alamat: row.alamat || '',
     status_kyc: row.status_kyc || 'belum', catatan_kyc: row.catatan_kyc || '', profile_photo: row.profile_photo || '' };
 }
 async function verifyPassword(encodedValue, password) {
@@ -410,17 +413,74 @@ app.post('/api/v2/notifications/push-subscription/', auth, async (req, res, next
 app.patch('/api/v2/auth/profile/', auth, upload.single('profile_photo'), async (req, res, next) => {
   try {
     const fullName = String(req.body?.full_name || '').trim();
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const birthPlace = String(req.body?.birth_place || '').trim();
+    const birthDate = String(req.body?.birth_date || '').trim();
+    const maritalStatus = String(req.body?.marital_status || '').trim();
+    const kecamatan = String(req.body?.kecamatan || '').trim();
+    const alamat = String(req.body?.alamat || '').trim();
     const requestedPhone = req.body?.phone == null ? req.user.phone : normalizePhone(req.body.phone);
     if (!fullName || fullName.length > 120) return fail(res, 'Nama tidak valid.');
+    if (email && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120)) return fail(res, 'Alamat email tidak valid.');
+    if (birthDate && (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate) || Number.isNaN(Date.parse(`${birthDate}T00:00:00.000Z`)) || new Date(`${birthDate}T00:00:00.000Z`).toISOString().slice(0, 10) !== birthDate)) return fail(res, 'Tanggal lahir tidak valid.');
+    if (birthPlace.length > 80 || maritalStatus.length > 30 || kecamatan.length > 60 || alamat.length > 255) return fail(res, 'Salah satu informasi pribadi melebihi batas karakter.');
     if (requestedPhone !== req.user.phone) return fail(res, 'Ganti nomor WhatsApp melalui verifikasi OTP di pengaturan akun.');
     let profilePhoto = req.user.profile_photo || '';
     if (req.file) {
       const media = await putMedia({ file: req.file, ownerId: req.user.id, kind: 'profile', isPrivate: false, maxBytes: 5 * 1024 * 1024 });
       profilePhoto = media.path;
     }
-    const { rows } = await query('UPDATE accounts_customers SET full_name=$1,profile_photo=$2 WHERE id=$3 RETURNING *', [fullName, profilePhoto, req.user.id]);
+    const { rows } = await query(`UPDATE accounts_customers SET full_name=$1,email=$2,birth_place=$3,birth_date=$4,marital_status=$5,kecamatan=$6,alamat=$7,profile_photo=$8 WHERE id=$9 RETURNING *`,
+      [fullName, email || null, birthPlace, birthDate || null, maritalStatus, kecamatan, alamat, profilePhoto, req.user.id]);
     return send(res, 200, { ok: true, data: publicCustomer(rows[0]) });
-  } catch (error) { if (error instanceof multer.MulterError || error.message?.startsWith('File ') || error.message?.startsWith('Foto')) return fail(res, error.message); return next(error); }
+  } catch (error) { if (error.code === '23505') return fail(res, 'Email tersebut sudah digunakan akun lain.', 409); if (error instanceof multer.MulterError || error.message?.startsWith('File ') || error.message?.startsWith('Foto')) return fail(res, error.message); return next(error); }
+});
+
+app.post('/api/v2/auth/password/otp/', auth, async (req, res, next) => {
+  try {
+    if (req.user.role !== 'customer') return fail(res, 'Penggantian password OTP hanya tersedia untuk akun pelanggan.', 403);
+    if (!req.user.wa_verified || !/^628\d{7,13}$/.test(String(req.user.phone || ''))) return fail(res, 'Verifikasi nomor WhatsApp terlebih dahulu untuk mengganti password.');
+    const action = String(req.body?.action || 'send');
+    if (action === 'send') {
+      const now = Date.now(); const attempts = passwordOtpAttempts.get(req.user.id) || { total: 0, since: now };
+      if (now - attempts.since > 3600_000) { attempts.total = 0; attempts.failed = 0; attempts.since = now; }
+      if (attempts.total >= 5) return fail(res, 'Batas permintaan OTP tercapai. Coba lagi dalam satu jam.', 429);
+      attempts.total += 1; attempts.failed ||= 0; passwordOtpAttempts.set(req.user.id, attempts);
+      const code = String(crypto.randomInt(100000, 1000000)); const hash = await bcrypt.hash(code, 10);
+      await query('UPDATE accounts_customers SET password_otp_hash=$1,password_otp_expires=now()+interval \'5 minutes\' WHERE id=$2', [hash, req.user.id]);
+      const gateway = process.env.WA_GATEWAY_URL; const token = process.env.WA_GATEWAY_TOKEN;
+      if (gateway && token) {
+        try {
+          const body = new URLSearchParams({ target: req.user.phone, message: `Kode OTP ganti password iGadget Phone: ${code}. Berlaku 5 menit.` });
+          const response = await fetch(gateway, { method: 'POST', headers: { Authorization: token, 'Content-Type': 'application/x-www-form-urlencoded' }, body, signal: AbortSignal.timeout(15_000) });
+          const result = await response.json(); if (!response.ok || result.status === false) throw new Error();
+        } catch { return fail(res, 'OTP gagal dikirim melalui WhatsApp gateway.', 503); }
+        return send(res, 200, { ok: true, mode: 'gateway', message: 'Kode OTP dikirim ke WhatsApp terverifikasi dan berlaku 5 menit.' });
+      }
+      if (!isProduction) return send(res, 200, { ok: true, mode: 'dev', dev_otp: code, message: 'Mode lokal: OTP belum dikirim melalui gateway.' });
+      return fail(res, 'Gateway WhatsApp belum dikonfigurasi.', 503);
+    }
+    if (action !== 'change') return fail(res, 'Aksi OTP tidak dikenal.');
+    const attempts = passwordOtpAttempts.get(req.user.id);
+    if (attempts && attempts.failed >= 10) return fail(res, 'Batas percobaan kode OTP tercapai. Minta kode baru nanti.', 429);
+    const code = String(req.body?.otp_code || '').replace(/\D+/g, '');
+    const password = String(req.body?.new_password || '');
+    if (code.length !== 6) return fail(res, 'Masukkan kode OTP 6 digit.');
+    if (password.length < 8 || password.length > 128) return fail(res, 'Password baru harus terdiri dari 8 sampai 128 karakter.');
+    const { rows } = await query('SELECT password_otp_hash,password_otp_expires FROM accounts_customers WHERE id=$1', [req.user.id]);
+    const otp = rows[0];
+    if (!otp?.password_otp_hash || !otp.password_otp_expires) return fail(res, 'Kirim OTP terlebih dahulu.');
+    if (new Date(otp.password_otp_expires) <= new Date()) return fail(res, 'OTP sudah kedaluwarsa. Minta kode baru.');
+    if (!(await verifyPassword(otp.password_otp_hash, code))) {
+      const failed = attempts || { total: 0, since: Date.now(), failed: 0 };
+      failed.failed = (failed.failed || 0) + 1; passwordOtpAttempts.set(req.user.id, failed);
+      return fail(res, 'Kode OTP tidak cocok.');
+    }
+    const encodedPassword = await bcrypt.hash(password, 12);
+    await query('UPDATE accounts_customers SET password_hash=$1,password_otp_hash=\'\',password_otp_expires=NULL WHERE id=$2', [encodedPassword, req.user.id]);
+    passwordOtpAttempts.delete(req.user.id);
+    return send(res, 200, { ok: true, message: 'Password berhasil diperbarui.' });
+  } catch (error) { return next(error); }
 });
 
 app.post('/api/v2/verification/whatsapp/', auth, async (req, res, next) => {

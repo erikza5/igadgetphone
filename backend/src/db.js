@@ -36,6 +36,9 @@ export async function withTransaction(task) {
 export async function initializeStorage() {
   await query('ALTER TABLE accounts_customers ALTER COLUMN email DROP NOT NULL');
   await query('ALTER TABLE accounts_customers ALTER COLUMN selfie_file DROP NOT NULL');
+  await query(`ALTER TABLE accounts_customers
+    ADD COLUMN IF NOT EXISTS password_otp_hash varchar(255) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS password_otp_expires timestamptz NULL`);
   const duplicatePhones = await query("SELECT phone FROM accounts_customers WHERE phone<>'' GROUP BY phone HAVING count(*)>1 LIMIT 1");
   if (!duplicatePhones.rowCount) await query("CREATE UNIQUE INDEX IF NOT EXISTS accounts_customers_phone_unique ON accounts_customers(phone) WHERE phone<>''");
   await query(`ALTER TABLE catalog_promotions

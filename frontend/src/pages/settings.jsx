@@ -41,46 +41,20 @@ function AccountSettingsFrame({ title, subtitle, icon, children }) {
   </main>;
 }
 
-function Preferences({ customer }) {
-  const [savedNotice, setSavedNotice] = useState('');
-  const [prefs, setPrefs] = useState(() => {
-    try { return { theme: 'default', lang: 'id', notif: true, compact: false, ...JSON.parse(localStorage.getItem('igadget_prefs') || '{}') }; }
-    catch { return { theme: 'default', lang: 'id', notif: true, compact: false }; }
-  });
-
-  function save(next) {
-    const value = { ...prefs, ...next };
-    setPrefs(value);
-    try { localStorage.setItem('igadget_prefs', JSON.stringify(value)); } catch {}
-    document.documentElement.dataset.theme = value.theme;
-    document.documentElement.style.colorScheme = value.theme === 'dark' ? 'dark' : 'light';
-    document.documentElement.dataset.lang = value.lang;
-    document.documentElement.dataset.reduceMotion = value.compact ? '1' : '0';
-    document.documentElement.dataset.hidePromoDot = value.notif ? '0' : '1';
-    if (typeof window.igadgetApplyLanguage === 'function') window.igadgetApplyLanguage(value.lang);
-    setSavedNotice(value.lang === 'en' ? 'Settings saved.' : 'Pengaturan disimpan.');
-    window.setTimeout(() => setSavedNotice(''), 2000);
-  }
-
-  return <div className="account-settings-preferences">
-    <article className="form-card account-form-card">
-      <span className="account-card-icon"><i className="fa-solid fa-globe" /></span><h2>Bahasa &amp; tema</h2>
-      <label>Bahasa aplikasi<select value={prefs.lang} onChange={(event) => save({ lang: event.target.value })}><option value="id">Bahasa Indonesia</option><option value="en">English</option></select></label>
-      <div className="sys-theme-group"><span className="sys-field-label">Tema tampilan</span><div className="sys-theme-options" role="radiogroup" aria-label="Pilih tema">{[['default','fa-circle-half-stroke','Default'],['light','fa-sun','Terang'],['dark','fa-moon','Gelap']].map(([theme, icon, label]) => <button key={theme} type="button" className={`sys-theme-btn ${prefs.theme === theme ? 'is-active' : ''}`} aria-checked={prefs.theme === theme} role="radio" onClick={() => save({ theme })}><i className={`fa-solid ${icon}`} /><span>{label}</span></button>)}</div></div>
-    </article>
-    <article className="form-card account-form-card">
-      <span className="account-card-icon light"><i className="fa-solid fa-sliders" /></span><h2>Preferensi lainnya</h2>
-      <label className="sys-toggle-row"><span><b>Notifikasi promo &amp; status</b><small>Tampilkan penanda info promo aktif di header</small></span><input type="checkbox" checked={prefs.notif} onChange={(event) => save({ notif: event.target.checked })} /></label>
-      <label className="sys-toggle-row"><span><b>Mode hemat animasi</b><small>Kurangi efek transisi untuk perangkat lebih ringan</small></span><input type="checkbox" checked={prefs.compact} onChange={(event) => save({ compact: event.target.checked })} /></label>
-      <p className="sys-save-status" aria-live="polite">{savedNotice}</p>
-    </article>
-  </div>;
+function PasswordChange({ customer }) {
+  const [sent, setSent] = useState(false); const [otp, setOtp] = useState(''); const [password, setPassword] = useState(''); const [confirm, setConfirm] = useState('');
+  const [devOtp, setDevOtp] = useState(''); const [notice, setNotice] = useState(''); const [busy, setBusy] = useState(false);
+  async function send(event) { event.preventDefault(); setBusy(true); setNotice(''); try { const result = await authApi.sendPasswordOtp(); setSent(true); setDevOtp(result.dev_otp || ''); setNotice(result.message || 'Kode OTP dikirim.'); } catch (error) { setNotice(error.message); } finally { setBusy(false); } }
+  async function change(event) { event.preventDefault(); setNotice(''); if (password !== confirm) { setNotice('Konfirmasi password belum sama.'); return; } setBusy(true); try { const result = await authApi.changePasswordWithOtp(otp, password); setNotice(result.message || 'Password berhasil diperbarui.'); setOtp(''); setPassword(''); setConfirm(''); setSent(false); setDevOtp(''); } catch (error) { setNotice(error.message); } finally { setBusy(false); } }
+  return <article className="form-card account-form-card"><span className="account-card-icon light"><i className="fa-solid fa-key" /></span><h2>Ganti password dengan OTP</h2><p>Kode verifikasi dikirim ke WhatsApp terverifikasi{customer.phone ? ` ${customer.phone}` : ''} dan berlaku 5 menit.</p>
+    {!sent ? <button className="button button-primary" type="button" disabled={busy || !customer.wa_verified} onClick={send}>{busy ? 'Mengirim...' : 'Kirim OTP ke WhatsApp'}</button> : <form className="flow-form" onSubmit={change}><label>Kode OTP<input required inputMode="numeric" autoComplete="one-time-code" maxLength="6" value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="6 digit" /></label><label>Password baru<input required type="password" autoComplete="new-password" minLength="8" maxLength="128" value={password} onChange={(event) => setPassword(event.target.value)} /></label><label>Ulangi password baru<input required type="password" autoComplete="new-password" minLength="8" maxLength="128" value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label><button className="button button-primary" disabled={busy}>{busy ? 'Menyimpan...' : 'Verifikasi OTP dan ganti password'}</button><button className="button button-quiet" type="button" disabled={busy} onClick={send}>Kirim ulang OTP</button></form>}
+    {!customer.wa_verified && <p className="notice-box">Verifikasi nomor WhatsApp terlebih dahulu di Informasi Pribadi.</p>}{devOtp && <p className="notice-box">Kode simulasi lokal: <b>{devOtp}</b></p>}{notice && <p className={notice.includes('berhasil') || notice.includes('dikirim') ? 'notice notice-success' : 'form-error'} role="status">{notice}</p>}
+  </article>;
 }
 
 export default function AccountSettingsPage() {
   const section = new URLSearchParams(window.location.search).get('view');
   if (section === 'account-info') return <AccountSettingsFrame title="Informasi Pribadi" subtitle="Perbarui nama, foto profil, dan nomor WhatsApp Anda." icon="fa-user-pen">{(customer, save) => <ProfileEditor customer={customer} onSave={save} />}</AccountSettingsFrame>;
-  if (section === 'account-security') return <AccountSettingsFrame title="Keamanan Akun" subtitle="Periksa status keamanan dan jaga akses akun Anda." icon="fa-shield-halved">{(customer) => <div className="account-security-settings"><article className="form-card account-form-card"><span className="account-card-icon"><i className="fa-solid fa-lock" /></span><h2>Status akun</h2><dl><div><dt>Username</dt><dd>@{customer.username}</dd></div><div><dt>WhatsApp</dt><dd>{customer.wa_verified ? 'Terverifikasi' : 'Belum diverifikasi'}</dd></div><div><dt>Status akses</dt><dd>{customer.account_status === 'active' ? 'Aktif' : customer.account_status || 'Aktif'}</dd></div></dl></article><article className="form-card account-form-card"><span className="account-card-icon light"><i className="fa-solid fa-shield-halved" /></span><h2>Lindungi akun Anda</h2><p>Jangan bagikan kata sandi atau kode OTP kepada siapa pun. Kode OTP hanya digunakan untuk memverifikasi nomor WhatsApp Anda.</p><p>Untuk bantuan pemulihan kata sandi, hubungi admin agar kepemilikan akun dapat diperiksa.</p><a className="button button-light-blue" href={routeHref('help')}>Buka pusat bantuan</a></article></div>}</AccountSettingsFrame>;
-  if (section === 'account-preferences') return <AccountSettingsFrame title="Preferensi" subtitle="Atur bahasa, tema, dan tampilan aplikasi." icon="fa-sliders">{(customer) => <Preferences customer={customer} />}</AccountSettingsFrame>;
+  if (section === 'account-security') return <AccountSettingsFrame title="Keamanan Akun" subtitle="Periksa status keamanan dan jaga akses akun Anda." icon="fa-shield-halved">{(customer) => <div className="account-security-settings"><article className="form-card account-form-card"><span className="account-card-icon"><i className="fa-solid fa-lock" /></span><h2>Status akun</h2><dl><div><dt>Username</dt><dd>@{customer.username}</dd></div><div><dt>WhatsApp</dt><dd>{customer.wa_verified ? 'Terverifikasi' : 'Belum diverifikasi'}</dd></div><div><dt>Status akses</dt><dd>{customer.account_status === 'active' ? 'Aktif' : customer.account_status || 'Aktif'}</dd></div></dl></article><PasswordChange customer={customer} /></div>}</AccountSettingsFrame>;
   return <AccountSettingsFrame title="Bantuan & lainnya" subtitle="Informasi layanan dan dukungan akun." icon="fa-circle-info">{() => <div className="account-security-settings"><article className="form-card account-form-card"><span className="account-card-icon"><i className="fa-solid fa-mobile-screen-button" /></span><h2>Tentang iGadget Phone</h2><p>iGadget Phone membantu Anda menyewa iPhone untuk kebutuhan pribadi, pekerjaan, dan acara di Sumenep.</p><a className="button button-light-blue" href={routeHref('units')}>Lihat unit tersedia</a></article><article className="form-card account-form-card"><span className="account-card-icon light"><i className="fa-regular fa-circle-question" /></span><h2>Butuh bantuan?</h2><p>Temukan jawaban tentang booking dan akun, atau hubungi tim dukungan.</p><a className="button button-primary" href={routeHref('help')}>Pusat bantuan</a></article></div>}</AccountSettingsFrame>;
 }
