@@ -982,9 +982,11 @@ html[data-theme="dark"] .voucher-ticket.voucher-shipping .voucher-use-button {
   line-height: 1.35;
 }
 .voucher-ticket .voucher-use-button { left: 0; justify-self: center; width: 46px; min-width: 46px; }
+.voucher-ticket.voucher-discount { height: auto; min-height: 108px; }
 html[data-theme="dark"] .voucher-ticket-info > p { color: #a9bfd6; }
 @media (max-width: 640px) {
   .voucher-ticket { grid-template-columns: minmax(88px, 29%) minmax(0, 1fr) 48px; height: 122px; min-height: 122px; }
+  .voucher-ticket.voucher-discount { height: auto; min-height: 108px; }
   .voucher-ticket-value { left: 7px; padding: 5px 3px; }
   .voucher-ticket-value strong { font-size: clamp(19px, 6vw, 25px); }
   .voucher-ticket-info { gap: 5px; padding: 8px 3px 8px 20px; }

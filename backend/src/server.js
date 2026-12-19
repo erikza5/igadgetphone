@@ -1092,6 +1092,9 @@ app.get('/robots.txt', (req, res) => {
 app.get('/sitemap.xml', (req, res) => {
   res.type('application/xml').sendFile(path.join(projectDir, 'sitemap.xml'));
 });
+app.get('/favicon.ico', (req, res) => {
+  res.set('Cache-Control', 'public, max-age=3600').type('image/x-icon').sendFile(path.join(projectDir, 'favicon.ico'));
+});
 app.get('/sw.js', (req, res) => res.sendFile(path.join(projectDir, 'sw.js')));
 app.get('/manifest.webmanifest', (req, res) => res.sendFile(path.join(projectDir, 'manifest.webmanifest')));
 app.get('/', async (req, res, next) => {
