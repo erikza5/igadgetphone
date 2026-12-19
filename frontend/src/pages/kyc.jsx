@@ -1,4 +1,3 @@
-/* Page module loaded on demand by the route. */
 import * as runtime from '../runtime.jsx';
 import '../kyc-camera.css';
 import ktpExampleWrong from '../../../assets/img/contoh-ektp-salah.png';

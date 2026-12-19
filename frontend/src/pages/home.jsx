@@ -1,4 +1,3 @@
-/* Page module loaded on demand by the route. */
 import * as runtime from '../runtime.jsx';
 import '../home-carousel.css';
 import homeBanner from '../../../assets/img/home-banner.webp';
