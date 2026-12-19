@@ -1086,7 +1086,10 @@ async function midtransCancel(orderId) {
 
 const builtWeb = path.join(projectDir, 'assets/react');
 app.get('/robots.txt', (req, res) => {
-  res.type('text/plain').send('User-agent: *\nAllow: /\n');
+  res.type('text/plain').send('User-agent: *\nAllow: /\nSitemap: https://igadgetphone.web.id/sitemap.xml\n');
+});
+app.get('/sitemap.xml', (req, res) => {
+  res.type('application/xml').sendFile(path.join(projectDir, 'sitemap.xml'));
 });
 app.get('/sw.js', (req, res) => res.sendFile(path.join(projectDir, 'sw.js')));
 app.get('/manifest.webmanifest', (req, res) => res.sendFile(path.join(projectDir, 'manifest.webmanifest')));
