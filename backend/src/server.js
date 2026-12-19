@@ -27,6 +27,15 @@ const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173,http:
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('OK'));
+// Keep the Render-assigned hostname out of search results by making the
+// custom domain the only public origin. Leave Render's health checks alone.
+app.use((req, res, next) => {
+  const host = String(req.get('host') || '').split(':')[0].toLowerCase();
+  if (host.endsWith('.onrender.com') && req.path !== '/api/v2/health/') {
+    return res.redirect(301, `https://igadgetphone.web.id${req.originalUrl}`);
+  }
+  next();
+});
 app.use(compression());
 // A same-origin page does not need CORS. Treat the request as same-origin only
 // when its Origin host and scheme match the actual (proxy-aware) request host.
