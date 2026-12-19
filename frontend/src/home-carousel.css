@@ -30,14 +30,13 @@
 .home-hero-dots {
   position: absolute;
   z-index: 3;
-  right: 15px;
+  left: 50%;
   bottom: 12px;
   display: flex;
   align-items: center;
   gap: 3px;
   padding: 0;
-  border-radius: 99px;
-  background: transparent;
+  transform: translateX(-50%);
 }
 
 .home-hero-dot {
@@ -50,7 +49,8 @@
   cursor: pointer;
   display: grid;
   place-items: center;
-  transition: transform 240ms ease;
+  position: relative;
+  transition: width 240ms ease;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -60,18 +60,41 @@
   height: 4px;
   border-radius: 50%;
   background: rgba(255, 255, 255, .72);
-  transition: width 240ms ease, height 240ms ease, background-color 240ms ease, box-shadow 240ms ease;
+  transition: width 240ms ease, height 240ms ease, background-color 240ms ease;
 }
 
 .home-hero-dot.is-active {
-  transform: scale(1.05);
+  width: 24px;
 }
 
 .home-hero-dot.is-active::before {
-  width: 5px;
-  height: 5px;
+  width: 20px;
+  height: 4px;
+  background: rgba(255, 255, 255, .45);
+  border-radius: 99px;
+}
+
+.home-hero-dot.is-active::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 4px;
+  width: 20px;
+  height: 4px;
+  border-radius: 99px;
   background: #43ccff;
   box-shadow: 0 0 8px rgba(67, 204, 255, .65);
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: home-hero-timer-fill 9s linear forwards;
+}
+
+.home-hero-carousel.is-dragging .home-hero-dot.is-active::after {
+  animation-play-state: paused;
+}
+
+@keyframes home-hero-timer-fill {
+  to { transform: scaleX(1); }
 }
 
 .home-hero-dot:focus-visible {
@@ -81,9 +104,10 @@
 
 @media (max-width: 650px) {
   .home-hero-carousel { border-radius: 15px; }
-  .home-hero-dots { right: 10px; bottom: 9px; }
+  .home-hero-dots { bottom: 9px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .home-hero-track, .home-hero-dot, .home-hero-dot::before { transition-duration: .01ms; }
+  .home-hero-dot.is-active::after { animation-duration: .01ms; }
 }

@@ -68,7 +68,7 @@ function HomePage() {
         </a>
       </div>
       <div className="home-hero-dots" role="group" aria-label="Pilih banner">
-        {[0, 1, 2].map((index) => <button key={index} type="button" className={`home-hero-dot ${activeBanner === index ? 'is-active' : ''}`} aria-label={`Tampilkan banner ${index + 1}`} aria-pressed={activeBanner === index} onClick={() => { setActiveBanner(index); setAutoplayReset((current) => current + 1); }} />)}
+        {[0, 1, 2].map((index) => <button key={`${index}-${autoplayReset}`} type="button" className={`home-hero-dot ${activeBanner === index ? 'is-active' : ''}`} aria-label={`Tampilkan banner ${index + 1}`} aria-pressed={activeBanner === index} onClick={() => { setActiveBanner(index); setAutoplayReset((current) => current + 1); }} />)}
       </div>
     </div>
     <section className="quick-links" aria-label="Akses cepat">

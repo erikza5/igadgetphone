@@ -3,6 +3,30 @@ import * as runtime from '../runtime.jsx';
 import '../account-settings.css';
 const { React, createPortal, createContext, createRoot, useContext, useEffect, useState, adminApi, apiUrl, assetUrl, authApi, bookingApi, getCatalog, notificationApi, paymentApi, rupiah, DialogProvider, useAppDialog, installLanguageSupport, logoLight, logoDark, ktpExampleWrong, ktpExampleCorrect, homeBanner, homeBannerTwo, homeBannerThree, heroFrames, CustomSelect, DisclosureMotion, Brand, AdminSessionProvider, SiteChrome, SiteShell, NotificationCenter, LoadingState, RentalTimer, booking_status, UnitEditor, PromoEditor, CookieConsent, App, DEV, routeHref, AdminSessionContext } = runtime;
 
+function SystemSettingsDropdown() {
+  const [savedNotice, setSavedNotice] = useState('');
+  const [prefs, setPrefs] = useState(() => {
+    try { return { theme: 'default', lang: 'id', notif: true, compact: false, ...JSON.parse(localStorage.getItem('igadget_prefs') || '{}') }; }
+    catch { return { theme: 'default', lang: 'id', notif: true, compact: false }; }
+  });
+  function save(next) {
+    const value = { ...prefs, ...next }; setPrefs(value);
+    try { localStorage.setItem('igadget_prefs', JSON.stringify(value)); } catch {}
+    document.documentElement.dataset.theme = value.theme;
+    document.documentElement.style.colorScheme = value.theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.dataset.lang = value.lang;
+    document.documentElement.dataset.reduceMotion = value.compact ? '1' : '0';
+    document.documentElement.dataset.hidePromoDot = value.notif ? '0' : '1';
+    if (typeof window.igadgetApplyLanguage === 'function') window.igadgetApplyLanguage(value.lang);
+    setSavedNotice(value.lang === 'en' ? 'Settings saved.' : 'Pengaturan sistem disimpan.');
+    window.setTimeout(() => setSavedNotice(''), 2000);
+  }
+  return <details className="account-settings-dropdown account-settings-system-dropdown" id="pengaturan-sistem"><summary className="account-settings-summary"><span className="account-settings-summary-icon preferences"><i className="fa-solid fa-sliders" /></span><span className="account-settings-summary-copy"><b>Pengaturan sistem</b><small>Bahasa, tema, notifikasi, dan tampilan aplikasi</small></span><i className="fa-solid fa-chevron-down account-settings-chevron" /></summary><div className="account-settings-content"><div className="account-settings-preferences">
+    <article className="form-card account-form-card"><h2>Bahasa &amp; tema</h2><label>Bahasa aplikasi<select value={prefs.lang} onChange={(event) => save({ lang: event.target.value })}><option value="id">Bahasa Indonesia</option><option value="en">English</option></select></label><div className="sys-theme-group"><span className="sys-field-label">Tema tampilan</span><div className="sys-theme-options" role="radiogroup" aria-label="Pilih tema">{[['default','fa-circle-half-stroke','Default'],['light','fa-sun','Terang'],['dark','fa-moon','Gelap']].map(([theme, icon, label]) => <button key={theme} type="button" className={`sys-theme-btn ${prefs.theme === theme ? 'is-active' : ''}`} aria-checked={prefs.theme === theme} role="radio" onClick={() => save({ theme })}><i className={`fa-solid ${icon}`} /><span>{label}</span></button>)}</div></div></article>
+    <article className="form-card account-form-card"><h2>Preferensi lainnya</h2><label className="sys-toggle-row"><span><b>Notifikasi promo &amp; status</b><small>Tampilkan penanda info promo aktif di header</small></span><input type="checkbox" checked={prefs.notif} onChange={(event) => save({ notif: event.target.checked })} /></label><label className="sys-toggle-row"><span><b>Mode hemat animasi</b><small>Kurangi efek transisi untuk perangkat lebih ringan</small></span><input type="checkbox" checked={prefs.compact} onChange={(event) => save({ compact: event.target.checked })} /></label><p className="sys-save-status" aria-live="polite">{savedNotice}</p></article>
+  </div></div></details>;
+}
+
 function AccountPage() {
   const { setCustomer: setSessionCustomer } = useContext(AdminSessionContext);
   const [customer, setCustomer] = useState(null);
@@ -22,6 +46,13 @@ function AccountPage() {
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [setSessionCustomer]);
+  useEffect(() => {
+    const legacySystemRoute = ['account-preferences', 'system-settings'].includes(new URLSearchParams(window.location.search).get('view'));
+    if (!loading && customer && legacySystemRoute) {
+      const dropdown = document.getElementById('pengaturan-sistem');
+      if (dropdown) { dropdown.open = true; dropdown.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    }
+  }, [loading, customer]);
   async function logout() {
     setBusy(true);
     try { await authApi.logout(); window.location.href = routeHref('home'); }
@@ -44,7 +75,7 @@ function AccountPage() {
       {customer.role !== 'admin' && customer.status_kyc !== 'terverifikasi' && <section className="form-card account-verification-card" id="verifikasi"><div className="account-card-icon light"><i className="fa-solid fa-user-shield" /></div><h2>Verifikasi e-KTP &amp; Wajah</h2><p><span className={`status-pill ${customer.status_kyc === 'ditolak' ? 'status-rejected' : 'status-pending'}`}>{verificationLabel}</span></p>{customer.status_kyc === 'menunggu' ? <><p>Pengajuan e-KTP &amp; wajah Anda sedang menunggu peninjauan admin.</p><a className="button button-light-blue" href={routeHref('kyc')}>Lihat status verifikasi <i className="fa-solid fa-arrow-right" /></a></> : <><p>Lakukan verifikasi e-KTP dan wajah di halaman verifikasi untuk mengaktifkan fitur booking.</p>{customer.status_kyc === 'ditolak' && customer.catatan_kyc && <p><b>Catatan admin:</b> {customer.catatan_kyc}</p>}<a className="button button-primary" href={routeHref('kyc')}>Verifikasi Wajah &amp; e-KYC <i className="fa-solid fa-arrow-right" /></a></>}</section>}
 
       <details className="account-settings-dropdown" id="pengaturan-akun"><summary className="account-settings-summary"><span className="account-settings-summary-icon"><i className="fa-solid fa-sliders" /></span><span className="account-settings-summary-copy"><b>Pengaturan akun</b><small>Kelola informasi pribadi dan keamanan akun</small></span><i className="fa-solid fa-chevron-down account-settings-chevron" /></summary><div className="account-settings-content"><nav className="account-settings-menu" aria-label="Menu pengaturan akun"><a href={routeHref('account-info')}><span className="account-settings-menu-icon"><i className="fa-regular fa-id-card" /></span><span><b>Informasi Pribadi</b><small>Profil, alamat, dan nomor WhatsApp</small></span><i className="fa-solid fa-chevron-right" /></a><a href={routeHref('account-security')}><span className="account-settings-menu-icon security"><i className="fa-solid fa-shield-halved" /></span><span><b>Keamanan Akun</b><small>Status akun dan ganti password dengan OTP</small></span><i className="fa-solid fa-chevron-right" /></a><a href={routeHref('account-more')}><span className="account-settings-menu-icon more"><i className="fa-solid fa-circle-info" /></span><span><b>Bantuan &amp; lainnya</b><small>Informasi layanan dan dukungan</small></span><i className="fa-solid fa-chevron-right" /></a></nav></div></details>
-      <a className="account-settings-dropdown account-settings-system-link" href={routeHref('system-settings')}><span className="account-settings-summary-icon preferences"><i className="fa-solid fa-sliders" /></span><span className="account-settings-summary-copy"><b>Pengaturan sistem</b><small>Bahasa, tema, notifikasi, dan tampilan aplikasi</small></span><i className="fa-solid fa-chevron-right" /></a>
+      <SystemSettingsDropdown />
 
 
       <details className="account-history-dropdown" id="riwayat"><summary className="account-history-summary"><span className="account-settings-summary-icon history-summary-icon"><i className="fa-solid fa-clock-rotate-left" /></span><span className="account-settings-summary-copy"><b>{customer.role === 'admin' ? 'Booking terbaru' : 'Riwayat booking'}</b><small>{customer.role === 'admin' ? 'Pengajuan pelanggan yang tercatat di sistem' : 'Daftar pengajuan dan status rental Anda'}</small></span><span className="history-count">{bookings.length}</span><i className="fa-solid fa-chevron-down account-settings-chevron" /></summary><div className="account-history-content"><section className="history-section account-history-section">{bookings.length ? <div className="table-wrap"><table><thead><tr><th>Kode booking</th>{customer.role === 'admin' && <th>Pelanggan</th>}<th>Unit &amp; lokasi</th><th>Jadwal</th><th>Total</th><th>Status</th></tr></thead><tbody>{bookings.map((booking) => <tr key={booking.id}><td><b>{booking.booking_code}</b><small>{dateText(booking.created_at)}</small></td>{customer.role === 'admin' && <td>{booking.renter_name}<small>{booking.renter_phone}</small></td>}<td>{booking.unit_name}<small>{booking.district}{booking.village ? ` · ${booking.village}` : ''} · {deliveryText(booking.delivery_method)}{booking.shipping_fee > 0 ? ` (Ongkir ${rupiah(booking.shipping_fee)})` : ''}</small></td><td>{dateText(booking.start_date)}{booking.start_time ? ` · ${String(booking.start_time).slice(0,5)}` : ''}<small>{booking.duration_value} {booking.duration_unit === 'hour' ? 'jam' : 'hari'}{booking.bonus_duration_value ? ` + bonus ${booking.bonus_duration_value} ${booking.bonus_duration_unit === 'hour' ? 'jam' : 'hari'}` : ''}</small></td><td>{rupiah(booking.estimated_total)}<small>{paymentText(booking.payment_method)} · {booking.payment_status === 'paid' ? 'Lunas' : 'Belum bayar'}{booking.discount_amount > 0 ? ` · Diskon ${rupiah(booking.discount_amount)}` : ''}{customer.role !== 'admin' && booking.payment_method === 'qris' && booking.payment_status !== 'paid' && <> · <a href={routeHref('qris', { code: booking.booking_code })}>Bayar QRIS</a></>}</small></td><td><span className={`status-pill status-${booking.status}`}>{booking_status(booking.status)}</span></td></tr>)}</tbody></table></div> : <div className="empty-state account-empty-history"><i className="fa-regular fa-calendar" /><h2>{customer.role === 'admin' ? 'Belum ada booking masuk' : 'Belum ada booking'}</h2><p>{customer.role === 'admin' ? 'Booking pelanggan akan tercatat di sini.' : 'Booking yang Anda ajukan akan muncul di sini.'}</p>{customer.role !== 'admin' && <a className="button button-primary" href={routeHref('units')}>Jelajahi unit</a>}</div>}</section></div></details>

@@ -22,7 +22,6 @@ const KycPage = React.lazy(() => import('./pages/kyc.jsx'));
 const HelpPage = React.lazy(() => import('./pages/help.jsx'));
 const AdminPage = React.lazy(() => import('./pages/admin-route.jsx'));
 const AccountSettingsPage = React.lazy(() => import('./pages/settings.jsx'));
-const SystemSettingsPage = React.lazy(() => import('./pages/system-settings.jsx'));
 
 class PageErrorBoundary extends React.Component {
   constructor(props) { super(props); this.state = { hasError: false, errorMessage: '' }; }
@@ -105,7 +104,7 @@ function App() {
   const params = new URL(route, window.location.href).searchParams;
   const legacyTab = params.get('tab');
   const requestedView = params.get('view') || ({ beranda: 'home', unit: 'units', promo: 'promos', akun: 'account', 'verifikasi-wa': 'whatsapp', verifikasi: 'kyc', 'bayar-qris': 'qris', bantuan: 'help', admin: 'admin' }[legacyTab] || legacyTab) || 'home';
-  const view = requestedView === 'account-contact' ? 'account-info' : requestedView === 'account-preferences' ? 'system-settings' : requestedView;
+  const view = requestedView === 'account-contact' ? 'account-info' : requestedView === 'account-preferences' || requestedView === 'system-settings' ? 'account' : requestedView;
   useEffect(() => { try { const prefs = JSON.parse(localStorage.getItem('igadget_prefs') || '{}'); document.documentElement.dataset.theme = prefs.theme || 'default'; document.documentElement.style.colorScheme = prefs.theme === 'dark' ? 'dark' : 'light'; document.documentElement.dataset.lang = prefs.lang || 'id'; document.documentElement.dataset.reduceMotion = prefs.compact ? '1' : '0'; document.documentElement.dataset.hidePromoDot = prefs.notif === false ? '1' : '0'; if (typeof window.igadgetApplyLanguage === 'function') window.igadgetApplyLanguage(prefs.lang || 'id'); } catch {} }, []);
   const page = view === 'units' ? <CatalogPage />
     : view === 'promos' ? <PromosPage />
@@ -118,8 +117,7 @@ function App() {
                   : view === 'kyc' ? <KycPage />
                     : view === 'help' ? <HelpPage />
                       : view === 'admin' ? <AdminPage />
-                        : view === 'system-settings' ? <SystemSettingsPage />
-                          : ['account-info', 'account-security', 'account-preferences', 'account-more'].includes(view) ? <AccountSettingsPage />
+                        : ['account-info', 'account-security', 'account-more'].includes(view) ? <AccountSettingsPage />
                         : <HomePage />;
   const isAuthView = view === 'login' || view === 'register';
   const hideChrome = isAuthView || view.startsWith('account-');
