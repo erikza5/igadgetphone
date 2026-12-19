@@ -984,12 +984,12 @@ html[data-theme="dark"] .voucher-ticket.voucher-shipping .voucher-use-button {
 }
 .voucher-ticket .voucher-use-button { left: -3px; justify-self: start; width: 42px; min-width: 42px; }
 .voucher-ticket.voucher-discount { aspect-ratio: 4.2 / 1; }
-.voucher-ticket.voucher-shipping { aspect-ratio: 4.2 / 1; min-height: 108px; }
+.voucher-ticket.voucher-shipping { aspect-ratio: 4.55 / 1; min-height: 92px; }
 html[data-theme="dark"] .voucher-ticket-info > p { color: #a9bfd6; }
 @media (max-width: 640px) {
   .voucher-ticket { grid-template-columns: minmax(0, 29%) minmax(0, 1fr) minmax(40px, 17%); height: auto; min-height: 108px; aspect-ratio: auto; }
   .voucher-ticket.voucher-discount { min-height: 103px; }
-  .voucher-ticket.voucher-shipping { min-height: 103px; }
+  .voucher-ticket.voucher-shipping { min-height: 92px; }
   .voucher-ticket-value { left: 15px; padding: 5px 2px; }
   .voucher-ticket-value strong { font-size: clamp(19px, 6vw, 25px); }
   .voucher-ticket-info { gap: 5px; padding: 7px 3px 7px 28px; }
