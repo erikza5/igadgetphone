@@ -1,6 +1,11 @@
 /* Page module loaded on demand by the route. */
 import * as runtime from '../runtime.jsx';
-const { React, createPortal, createContext, createRoot, useContext, useEffect, useMemo, useRef, useState, adminApi, apiUrl, assetUrl, authApi, bookingApi, getCatalog, notificationApi, paymentApi, rupiah, DialogProvider, useAppDialog, installLanguageSupport, logoLight, logoDark, ktpExampleWrong, ktpExampleCorrect, homeBanner, homeBannerTwo, homeBannerThree, heroFrames, CustomSelect, DisclosureMotion, Brand, AdminSessionProvider, SiteChrome, SiteShell, NotificationCenter, LoadingState, RentalTimer, booking_status, UnitEditor, PromoEditor, CookieConsent, App, DEV, routeHref, AdminSessionContext } = runtime;
+import '../home-carousel.css';
+import homeBanner from '../../../assets/img/home-banner.webp';
+import homeBannerTwo from '../../../assets/img/banner 2.png';
+import homeBannerThree from '../../../assets/img/banner 3.png';
+const heroFrames = Object.entries(import.meta.glob('../../../assets/img/hero-frames/frame_*.webp', { eager: true, query: '?url', import: 'default' })).sort(([a], [b]) => a.localeCompare(b)).map(([, url]) => url);
+const { React, useEffect, useRef, useState, assetUrl, getCatalog, rupiah, SiteShell, LoadingState, routeHref } = runtime;
 
 function HomePage() {
   const [catalog, setCatalog] = useState({ units: [], promos: [] });
@@ -11,6 +16,7 @@ function HomePage() {
   const [activeBanner, setActiveBanner] = useState(0);
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [autoplayReset, setAutoplayReset] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -20,9 +26,10 @@ function HomePage() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setActiveBanner((current) => (current + 1) % 3), 9000);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (isDragging) return undefined;
+    const timer = window.setTimeout(() => setActiveBanner((current) => (current + 1) % 3), 9000);
+    return () => window.clearTimeout(timer);
+  }, [activeBanner, isDragging, autoplayReset]);
 
   useEffect(() => {
     const image = heroRef.current;
@@ -47,7 +54,7 @@ function HomePage() {
   }, []);
 
   return <SiteShell view="home"><main className="page-shell app-page">
-    <div className={`home-hero-carousel${isDragging ? ' is-dragging' : ''}`} aria-label="Promosi iGadget Phone" onPointerDown={(event) => { if ((event.button !== 0 && event.pointerType !== 'touch') || event.target.closest('button')) return; pointerGesture.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, deltaX: 0, axis: '', startedAt: performance.now() }; event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={(event) => { const gesture = pointerGesture.current; if (!gesture || gesture.pointerId !== event.pointerId) return; const deltaX = event.clientX - gesture.startX; const deltaY = event.clientY - gesture.startY; if (!gesture.axis) { if (Math.hypot(deltaX, deltaY) < 8) return; gesture.axis = Math.abs(deltaX) > Math.abs(deltaY) ? 'horizontal' : 'vertical'; if (gesture.axis === 'horizontal') setIsDragging(true); } if (gesture.axis === 'horizontal') { event.preventDefault(); gesture.deltaX = deltaX; setDragOffset(deltaX); } }} onPointerUp={(event) => { const gesture = pointerGesture.current; if (!gesture || gesture.pointerId !== event.pointerId) return; pointerGesture.current = null; if (gesture.axis === 'horizontal') { const threshold = Math.max(36, event.currentTarget.clientWidth * 0.14); const elapsed = Math.max(1, performance.now() - gesture.startedAt); const velocity = gesture.deltaX / elapsed; const moved = Math.abs(gesture.deltaX) > 8; if (gesture.deltaX < -threshold || (gesture.deltaX < -20 && velocity < -0.55)) setActiveBanner((current) => (current + 1) % 3); else if (gesture.deltaX > threshold || (gesture.deltaX > 20 && velocity > 0.55)) setActiveBanner((current) => (current + 2) % 3); if (moved) { suppressSwipeClick.current = true; window.setTimeout(() => { suppressSwipeClick.current = false; }, 400); } } setDragOffset(0); setIsDragging(false); }} onPointerCancel={() => { pointerGesture.current = null; setDragOffset(0); setIsDragging(false); }} onClickCapture={(event) => { if (suppressSwipeClick.current) { event.preventDefault(); event.stopPropagation(); } }}>
+    <div className={`home-hero-carousel${isDragging ? ' is-dragging' : ''}`} aria-label="Promosi iGadget Phone" onPointerDown={(event) => { if ((event.button !== 0 && event.pointerType !== 'touch') || event.target.closest('button')) return; pointerGesture.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, deltaX: 0, axis: '', startedAt: performance.now() }; event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={(event) => { const gesture = pointerGesture.current; if (!gesture || gesture.pointerId !== event.pointerId) return; const deltaX = event.clientX - gesture.startX; const deltaY = event.clientY - gesture.startY; if (!gesture.axis) { if (Math.hypot(deltaX, deltaY) < 8) return; gesture.axis = Math.abs(deltaX) > Math.abs(deltaY) ? 'horizontal' : 'vertical'; if (gesture.axis === 'horizontal') setIsDragging(true); } if (gesture.axis === 'horizontal') { event.preventDefault(); gesture.deltaX = deltaX; setDragOffset(deltaX); } }} onPointerUp={(event) => { const gesture = pointerGesture.current; if (!gesture || gesture.pointerId !== event.pointerId) return; pointerGesture.current = null; if (gesture.axis === 'horizontal') { const threshold = Math.max(36, event.currentTarget.clientWidth * 0.14); const elapsed = Math.max(1, performance.now() - gesture.startedAt); const velocity = gesture.deltaX / elapsed; const moved = Math.abs(gesture.deltaX) > 8; if (gesture.deltaX < -threshold || (gesture.deltaX < -20 && velocity < -0.55)) setActiveBanner((current) => (current + 1) % 3); else if (gesture.deltaX > threshold || (gesture.deltaX > 20 && velocity > 0.55)) setActiveBanner((current) => (current + 2) % 3); setAutoplayReset((current) => current + 1); if (moved) { suppressSwipeClick.current = true; window.setTimeout(() => { suppressSwipeClick.current = false; }, 400); } } setDragOffset(0); setIsDragging(false); }} onPointerCancel={() => { pointerGesture.current = null; setDragOffset(0); setIsDragging(false); }} onClickCapture={(event) => { if (suppressSwipeClick.current) { event.preventDefault(); event.stopPropagation(); } }}>
       <div className="home-hero-track" style={{ transform: `translate3d(calc(-${activeBanner * 100}% + ${dragOffset}px), 0, 0)`, transition: isDragging ? 'none' : undefined }}>
         <a className="home-hero-banner" href={routeHref('units')} aria-label="Jelajahi unit iPhone">
           <img className="home-hero-banner-image" src={homeBanner} alt="Rental iPhone Sumenep — Sewa iPhone Impian Tanpa Ribet. Jelajahi Unit." width="2688" height="1512" fetchPriority="high" decoding="async" />
@@ -61,7 +68,7 @@ function HomePage() {
         </a>
       </div>
       <div className="home-hero-dots" role="group" aria-label="Pilih banner">
-        {[0, 1, 2].map((index) => <button key={index} type="button" className={`home-hero-dot ${activeBanner === index ? 'is-active' : ''}`} aria-label={`Tampilkan banner ${index + 1}`} aria-pressed={activeBanner === index} onClick={() => setActiveBanner(index)} />)}
+        {[0, 1, 2].map((index) => <button key={index} type="button" className={`home-hero-dot ${activeBanner === index ? 'is-active' : ''}`} aria-label={`Tampilkan banner ${index + 1}`} aria-pressed={activeBanner === index} onClick={() => { setActiveBanner(index); setAutoplayReset((current) => current + 1); }} />)}
       </div>
     </div>
     <section className="quick-links" aria-label="Akses cepat">

@@ -34,15 +34,15 @@
   bottom: 12px;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   padding: 0;
   border-radius: 99px;
   background: transparent;
 }
 
 .home-hero-dot {
-  width: 6px;
-  height: 6px;
+  width: 4px;
+  height: 4px;
   padding: 0;
   border: 0;
   border-radius: 99px;
@@ -53,8 +53,8 @@
 }
 
 .home-hero-dot.is-active {
-  width: 17px;
-  height: 5px;
+  width: 12px;
+  height: 4px;
   background: #43ccff;
   box-shadow: 0 0 10px rgba(67, 204, 255, .65);
 }

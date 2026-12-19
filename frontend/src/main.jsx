@@ -6,11 +6,7 @@ import './style.css';
 import './legacy.css';
 import './notifications.css';
 import './legacy-cookie.css';
-import './auth.css';
-import './kyc-camera.css';
 import './dark-surfaces.css';
-import './home-carousel.css';
-import './account-settings.css';
 import { AdminSessionProvider, DEV, LoadingState, SiteChrome, routeHref } from './runtime.jsx';
 
 const HomePage = React.lazy(() => import('./pages/home.jsx'));

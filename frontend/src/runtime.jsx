@@ -4,13 +4,6 @@ import { adminApi, apiUrl, assetUrl, authApi, bookingApi, getCatalog, notificati
 import { DialogProvider, useAppDialog } from './dialogs.jsx';
 import logoLight from '../../assets/img/logo-light.png';
 import logoDark from '../../assets/img/logo-dark.png';
-import ktpExampleWrong from '../../assets/img/contoh-ektp-salah.png';
-import ktpExampleCorrect from '../../assets/img/contoh-ektp-benar.png';
-import homeBanner from '../../assets/img/home-banner.webp';
-import homeBannerTwo from '../../assets/img/banner 2.png';
-import homeBannerThree from '../../assets/img/banner 3.png';
-
-const heroFrames = Object.entries(import.meta.glob('../../assets/img/hero-frames/frame_*.webp', { eager: true, query: '?url', import: 'default' })).sort(([a], [b]) => a.localeCompare(b)).map(([, url]) => url);
 const DEV = import.meta.env.DEV;
 const routeHref = (view, query = {}) => {
   const url = new URL(DEV ? '/' : 'index.html', window.location.href);
@@ -431,4 +424,4 @@ function PromoEditor({ promo, onSave }) {
   return <details className="unit-editor"><summary>{promo ? 'Ubah data' : 'Tambah promo baru'}</summary><form className="flow-form" onSubmit={async (event) => { event.preventDefault(); setBusy(true); const form = new FormData(event.currentTarget); form.set('kind','promo'); if (promo) form.set('id',String(promo.id)); try { await onSave(form); } finally { setBusy(false); } }}><label>Judul<input name="title" defaultValue={promo?.title || ''} required maxLength="140" /></label><label>Deskripsi<textarea name="description" defaultValue={promo?.description || ''} required maxLength="3000" /></label><div className="form-grid"><label>Jenis<select name="promo_type" defaultValue={promo?.promo_type || 'special'}><option value="discount">Diskon</option><option value="bonus">Bonus</option><option value="special">Spesial</option></select></label><label>Nilai / kode<input name="promo_value" defaultValue={promo?.promo_value || ''} maxLength="80" /></label></div><div className="form-grid"><label>Mulai<input name="starts_on" type="date" defaultValue={promo?.starts_on || ''} /></label><label>Berakhir<input name="ends_on" type="date" defaultValue={promo?.ends_on || ''} /></label></div><button className="button button-dark" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan promo'}</button></form></details>;
 }
 
-export { React, createPortal, createContext, useContext, useEffect, useMemo, useRef, useState, adminApi, apiUrl, assetUrl, authApi, bookingApi, getCatalog, notificationApi, paymentApi, rupiah, DialogProvider, useAppDialog, logoLight, logoDark, ktpExampleWrong, ktpExampleCorrect, homeBanner, homeBannerTwo, homeBannerThree, heroFrames, DEV, routeHref, AdminSessionContext, kycFaceApiPromise, loadKycFaceApi, kycOcrPromise, loadKycOcr, CustomSelect, DisclosureMotion, Brand, AdminSessionProvider, SiteChrome, SiteShell, NotificationCenter, LoadingState, RentalTimer, booking_status, UnitEditor, PromoEditor };
+export { React, createPortal, createContext, useContext, useEffect, useMemo, useRef, useState, adminApi, apiUrl, assetUrl, authApi, bookingApi, getCatalog, notificationApi, paymentApi, rupiah, DialogProvider, useAppDialog, logoLight, logoDark, DEV, routeHref, AdminSessionContext, kycFaceApiPromise, loadKycFaceApi, kycOcrPromise, loadKycOcr, CustomSelect, DisclosureMotion, Brand, AdminSessionProvider, SiteChrome, SiteShell, NotificationCenter, LoadingState, RentalTimer, booking_status, UnitEditor, PromoEditor };
