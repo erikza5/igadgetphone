@@ -34,8 +34,12 @@
   bottom: 12px;
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 0;
+  gap: 0;
+  padding: 3px 5px;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 999px;
+  background: rgba(8,24,48,.24);
+  backdrop-filter: blur(8px);
   transform: translateX(-50%);
 }
 
@@ -50,7 +54,7 @@
   display: grid;
   place-items: center;
   position: relative;
-  transition: width 240ms ease;
+  transition: width 360ms cubic-bezier(.2,.8,.2,1), transform 240ms ease;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -60,17 +64,17 @@
   height: 4px;
   border-radius: 50%;
   background: rgba(255, 255, 255, .72);
-  transition: width 240ms ease, height 240ms ease, background-color 240ms ease;
+  transition: width 360ms cubic-bezier(.2,.8,.2,1), height 300ms ease, background-color 300ms ease, box-shadow 300ms ease;
 }
 
 .home-hero-dot.is-active {
-  width: 24px;
+  width: 21px;
 }
 
 .home-hero-dot.is-active::before {
-  width: 20px;
-  height: 4px;
-  background: rgba(255, 255, 255, .45);
+  width: 17px;
+  height: 5px;
+  background: rgba(255, 255, 255, .32);
   border-radius: 99px;
 }
 
@@ -78,12 +82,12 @@
   content: "";
   position: absolute;
   left: 2px;
-  top: 4px;
-  width: 20px;
-  height: 4px;
+  top: 3.5px;
+  width: 17px;
+  height: 5px;
   border-radius: 99px;
-  background: #43ccff;
-  box-shadow: 0 0 8px rgba(67, 204, 255, .65);
+  background: linear-gradient(90deg,#49d7ff,#68f0d0);
+  box-shadow: 0 0 10px rgba(67, 204, 255, .72);
   transform: scaleX(0);
   transform-origin: left center;
   animation: home-hero-timer-fill 9s linear forwards;
@@ -101,6 +105,9 @@
   outline: 2px solid #fff;
   outline-offset: 3px;
 }
+
+.home-hero-dot:not(.is-active):hover { transform: scale(1.18); }
+.home-hero-dot:not(.is-active):hover::before { background: #fff; box-shadow: 0 0 7px rgba(255,255,255,.6); }
 
 @media (max-width: 650px) {
   .home-hero-carousel { border-radius: 15px; }

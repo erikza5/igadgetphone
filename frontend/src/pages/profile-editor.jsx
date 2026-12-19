@@ -49,18 +49,22 @@ export default function ProfileEditor({ customer, onSave, section = 'all' }) {
     finally { setOtpBusy(false); }
   }
   return <>
-    {section !== 'contact' && <form className="form-card account-form-card" onSubmit={submit} encType="multipart/form-data">
+    {section !== 'contact' && <form className={`form-card account-form-card profile-editor-card ${section === 'personal' ? 'is-personal' : ''}`} onSubmit={submit} encType="multipart/form-data">
       <span className="account-card-icon"><i className="fa-regular fa-id-card" /></span><h2>Informasi pribadi</h2><p>Informasi ini tersimpan di profil akun Anda.</p>
       <label className="profile-upload-card" htmlFor="profilePhotoUpload"><input id="profilePhotoUpload" className="profile-photo-input-hidden" type="file" name="profile_photo" accept="image/jpeg,image/png,image/webp" onChange={previewFile} /><span className="profile-upload-avatar-wrap">{preview ? <img className="profile-photo-preview" src={preview} alt="Foto profil Anda" /> : <span className="profile-photo-preview profile-photo-placeholder"><i className="fa-regular fa-user" /></span>}<span className="profile-avatar-badge" aria-hidden="true"><i className="fa-solid fa-camera" /></span></span><span className="profile-upload-info"><b>Ubah Foto Profil</b><small>{fileLabel}</small><span className="profile-upload-cta"><i className="fa-solid fa-cloud-arrow-up" /> Pilih Foto Baru</span></span></label>
+      <div className="profile-form-section"><div className="profile-form-section-heading"><span><i className="fa-regular fa-user" /></span><div><b>Data diri</b><small>Informasi dasar untuk melengkapi profil Anda.</small></div></div>
       <label>Nama lengkap<input name="full_name" defaultValue={customer.full_name} required maxLength="120" /></label>
       <label>Email<input name="email" type="email" autoComplete="email" defaultValue={customer.email || ''} maxLength="120" placeholder="nama@email.com" /></label>
       {section === 'personal' && <label>Nomor WhatsApp<input type="tel" value={customer.phone || 'Belum ditambahkan'} readOnly disabled /><small>Untuk mengganti nomor, buka menu Keamanan Akun.</small></label>}
       <label>Tempat lahir<input name="birth_place" defaultValue={customer.birth_place || ''} maxLength="80" /></label>
       <label>Tanggal lahir<input name="birth_date" type="date" defaultValue={customer.birth_date || ''} /></label>
       <label>Status perkawinan<select name="marital_status" defaultValue={customer.marital_status || ''}><option value="">Pilih (opsional)</option><option value="Belum Kawin">Belum kawin</option><option value="Kawin">Kawin</option><option value="Cerai Hidup">Cerai hidup</option><option value="Cerai Mati">Cerai mati</option></select></label>
+      </div><div className="profile-form-section"><div className="profile-form-section-heading"><span><i className="fa-solid fa-location-dot" /></span><div><b>Alamat</b><small>Lengkapi area dan alamat tempat tinggal Anda.</small></div></div>
       <label>Kecamatan<input name="kecamatan" defaultValue={customer.kecamatan || ''} maxLength="60" /></label>
       <label>Alamat lengkap<textarea name="alamat" defaultValue={customer.alamat || ''} maxLength="255" rows="3" /></label>
+      </div><div className="profile-form-section profile-account-section"><div className="profile-form-section-heading"><span><i className="fa-solid fa-at" /></span><div><b>Akun</b><small>Username digunakan untuk masuk dan tidak dapat diubah.</small></div></div>
       <label>Username<input value={customer.username} disabled readOnly /></label>
+      </div>
       {profileMessage && <p className={profileMessage === 'Profil tersimpan.' ? 'notice notice-success' : 'form-error'} role="status">{profileMessage}</p>}
       <button className="button button-primary" disabled={busy}>{busy ? 'Menyimpan...' : 'Simpan perubahan'}</button>
     </form>}
