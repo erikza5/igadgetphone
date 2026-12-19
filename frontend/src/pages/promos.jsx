@@ -21,11 +21,6 @@ function PromosPage() {
   const visiblePromos = promos.filter((promo) => promoFilter === 'all' || promo.promo_type === promoFilter);
   return <SiteShell view="promos">
     <main className="page-shell app-page">
-      <section className="page-heading">
-        <p className="eyebrow">PENAWARAN SPESIAL</p>
-        <h1>Promo iGadget Phone</h1>
-        <p className="welcome-copy">Pilih promo yang cocok untuk booking iPhone Anda.</p>
-      </section>
       {error && <p className="form-error" role="alert">{error}</p>}
       {!loading && promos.length > 0 && <nav className="voucher-tabs" aria-label="Kategori voucher">
         {[["all", "Semua"], ["shipping", "Gratis ongkir"], ["discount", "Diskon"], ["bonus", "Bonus durasi"], ["special", "Spesial"]].map(([value, label]) => <button type="button" key={value} className={promoFilter === value ? 'is-active' : ''} aria-pressed={promoFilter === value} onClick={() => setPromoFilter(value)}>{label}</button>)}
