@@ -368,9 +368,7 @@ function NotificationCenter({ isAdmin }) {
     setOpen(false); setToast(null);
     const destination = new URL(item.target_url || (isAdmin ? '?view=admin&section=bookings' : '?view=bookings'), document.baseURI);
     if (destination.origin === window.location.origin) {
-      window.history.pushState({}, '', destination.href);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      window.location.assign(destination.href);
     } else window.location.href = destination.href;
   }
   const timeLabel = (value) => {
