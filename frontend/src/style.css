@@ -706,6 +706,11 @@ html[data-theme="dark"] .loading-unit-image { background-color: #112947; }
   .loading-orbit { width: 19px; height: 19px; }
 }
 
+@media (max-width: 640px) {
+  .page-shell:has(> .catalog-tools) { padding-top: 10px; }
+  .page-shell:has(> .catalog-tools) > .catalog-tools { margin-top: 8px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .page-loading,
   .loading-unit-card,
