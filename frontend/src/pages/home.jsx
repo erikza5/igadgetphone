@@ -1,5 +1,4 @@
 import { Icon } from '../icons.jsx';
-import { motion } from 'motion/react';
 import * as runtime from '../runtime.jsx';
 import '../home-carousel.css';
 import homeBanner from '../../../assets/img/home-banner.webp';
@@ -73,19 +72,19 @@ function HomePage() {
       </div>
     </div>
     <section className="quick-links" aria-label="Akses cepat">
-      <motion.a className="quick-card" href={routeHref('units')} whileHover={{ y: -3 }} whileTap={{ scale: 0.98 }} transition={{ type: 'spring', stiffness: 420, damping: 28 }}><span className="quick-icon blue"><Icon className="fa-solid fa-mobile-screen-button" /></span><span><b>Lihat unit</b><small>{catalog.units.length} model iPhone</small></span><Icon className="fa-solid fa-chevron-right quick-arrow" /></motion.a>
-      <motion.a className="quick-card" href={routeHref('promos')} whileHover={{ y: -3 }} whileTap={{ scale: 0.98 }} transition={{ type: 'spring', stiffness: 420, damping: 28 }}><span className="quick-icon violet"><Icon className="fa-solid fa-ticket" /></span><span><b>Promo</b><small>{catalog.promos.length ? `${catalog.promos.length} promo aktif` : 'Cek penawaran'}</small></span><Icon className="fa-solid fa-chevron-right quick-arrow" /></motion.a>
+      <a className="quick-card" href={routeHref('units')}><span className="quick-icon blue"><Icon className="fa-solid fa-mobile-screen-button" /></span><span><b>Lihat unit</b><small>{catalog.units.length} model iPhone</small></span><Icon className="fa-solid fa-chevron-right quick-arrow" /></a>
+      <a className="quick-card" href={routeHref('promos')}><span className="quick-icon violet"><Icon className="fa-solid fa-ticket" /></span><span><b>Promo</b><small>{catalog.promos.length ? `${catalog.promos.length} promo aktif` : 'Cek penawaran'}</small></span><Icon className="fa-solid fa-chevron-right quick-arrow" /></a>
     </section>
     <section className="content-section" id="unit"><div className="section-heading"><div><p className="eyebrow">PILIHAN UNTUKMU</p><h2>Unit favorit</h2></div><a className="text-link" href={routeHref('units')}>Lihat semua <Icon className="fa-solid fa-arrow-right" /></a></div>
       {status === 'loading' && <LoadingState label="Memuat unit favorit" compact />}
       {status === 'error' && <div className="empty-inline">Katalog belum dapat dimuat. Coba muat ulang halaman.</div>}
       {status === 'ready' && !catalog.units.length && <div className="empty-inline">Belum ada unit dengan stok tersedia.</div>}
-      {status === 'ready' && catalog.units.length > 0 && <div className="unit-grid">{catalog.units.slice(0, 3).map((unit, index) => <motion.article className="unit-card catalog-unit" key={unit.id} initial={{ opacity: 0, y: 14 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.15 }} transition={{ duration: 0.32, delay: index * 0.06, ease: 'easeOut' }} whileHover={{ y: -3 }}>
+      {status === 'ready' && catalog.units.length > 0 && <div className="unit-grid">{catalog.units.slice(0, 3).map((unit, index) => <article className="unit-card catalog-unit" key={unit.id}>
         <div className={`unit-visual ${unit.series === 'Pro' ? 'phone-purple' : ''} ${unit.image_path ? 'has-photo' : ''}`}>{unit.image_path ? <img className="unit-photo" src={assetUrl(unit.image_path)} alt={`Foto ${unit.name}`} loading={index < 2 ? 'eager' : 'lazy'} fetchPriority={index === 0 ? 'high' : 'auto'} decoding="async" /> : <div className="no-unit-photo"><Icon className="fa-regular fa-image" /><span>Foto belum diunggah</span></div>}<span className="unit-tag">{unit.series || 'iPhone'}</span></div>
         <div className="unit-details"><div><h3>{unit.name}</h3><p>{[unit.color, unit.storage].filter(Boolean).join(' · ')}</p></div>{Number(unit.available_stock) < 1 && <span className="unit-stock-empty">Stok habis</span>}</div>
         <div className="unit-price"><div className="unit-price-main"><strong>{unit.rate_1h ? rupiah(unit.rate_1h) : rupiah(unit.daily_rate)}</strong><span>/ {unit.rate_1h ? 'jam' : '24 jam'}</span></div></div>
         {Number(unit.available_stock) < 1 ? <span className="button button-light-blue unit-cta" aria-disabled="true">Stok habis</span> : <a className="button button-primary unit-cta" href={routeHref('booking', { unit: unit.id })}>Pilih unit <Icon className="fa-solid fa-arrow-right" /></a>}
-      </motion.article>)}</div>}
+      </article>)}</div>}
     </section>
     {catalog.promos.length > 0 && <section className="promo-mini-list" id="promo"><div className="section-heading"><div><p className="eyebrow">PENAWARAN</p><h2>Promo aktif</h2></div><a className="text-link" href={routeHref('promos')}>Lihat promo</a></div>{catalog.promos.slice(0, 2).map((promo) => <article className="promo-strip" key={promo.id}><span className="promo-icon"><Icon className="fa-solid fa-gift" /></span><div><b>{promo.title}</b><p>{promo.description}</p></div></article>)}</section>}
     <section className="booking-banner"><span className="booking-symbol"><Icon className="fa-solid fa-calendar-check" /></span><div><p className="eyebrow">LANGKAH BERIKUTNYA</p><h2>Siap memilih iPhone?</h2><p>Admin akan membantu mengonfirmasi unit, harga, dan jadwal sewa.</p></div><a className="button button-primary" href={routeHref('units')}>Mulai sewa <Icon className="fa-solid fa-arrow-right" /></a></section>

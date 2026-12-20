@@ -1,4 +1,5 @@
 import { Icon } from './icons.jsx';
+import { motion } from 'motion/react';
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { adminApi, apiUrl, assetUrl, authApi, bookingApi, getCatalog, notificationApi, paymentApi, rupiah } from './api.js';
@@ -247,13 +248,13 @@ function SiteChrome({ view = 'home', isAdmin = false, visible = true, hideHeader
     </header>
     <div className="ig-header-spacer" aria-hidden="true" /></>}
     {adminView ? <nav className="bottom-nav has-admin" aria-label="Navigasi admin">
-      {adminNav.map(([section, label, icon]) => <a key={section} className={`bottom-nav-item ${active === section ? 'is-active' : ''}`} href={routeHref('admin', { section })} aria-current={active === section ? 'page' : undefined}><Icon className={`fa-solid ${icon}`} /><span>{label}</span></a>)}
+      {adminNav.map(([section, label, icon]) => <motion.a key={section} className={`bottom-nav-item ${active === section ? 'is-active' : ''}`} href={routeHref('admin', { section })} aria-current={active === section ? 'page' : undefined} whileTap={{ scale: 0.96 }} transition={{ duration: 0.12 }}><Icon className={`fa-solid ${icon}`} /><span>{label}</span></motion.a>)}
     </nav> : <nav className="bottom-nav" aria-label="Navigasi utama">
-      <a className={`bottom-nav-item ${active === 'home' ? 'is-active' : ''}`} href={routeHref('home')}><Icon className="fa-solid fa-house" /><span>Beranda</span></a>
-      <a className={`bottom-nav-item ${active === 'units' ? 'is-active' : ''}`} href={routeHref('units')}><Icon className="fa-solid fa-mobile-screen-button" /><span>Unit</span></a>
-      <a className={`bottom-nav-item nav-center ${active === 'booking' ? 'is-active' : ''}`} href={routeHref('booking')} aria-label="Mulai booking"><span className="nav-center-icon"><Icon className="fa-solid fa-calendar-plus" /></span><span>Booking</span></a>
-      <a className={`bottom-nav-item ${active === 'promos' ? 'is-active' : ''}`} href={routeHref('promos')}><Icon className="fa-solid fa-ticket" /><span>Promo</span></a>
-      <a className={`bottom-nav-item ${active === 'account' ? 'is-active' : ''}`} href={routeHref('account')}><Icon className="fa-regular fa-user" /><span>Akun</span></a>
+      <motion.a className={`bottom-nav-item ${active === 'home' ? 'is-active' : ''}`} href={routeHref('home')} whileTap={{ scale: 0.96 }} transition={{ duration: 0.12 }}><Icon className="fa-solid fa-house" /><span>Beranda</span></motion.a>
+      <motion.a className={`bottom-nav-item ${active === 'units' ? 'is-active' : ''}`} href={routeHref('units')} whileTap={{ scale: 0.96 }} transition={{ duration: 0.12 }}><Icon className="fa-solid fa-mobile-screen-button" /><span>Unit</span></motion.a>
+      <motion.a className={`bottom-nav-item nav-center ${active === 'booking' ? 'is-active' : ''}`} href={routeHref('booking')} aria-label="Mulai booking" whileTap={{ scale: 0.96 }} transition={{ duration: 0.12 }}><span className="nav-center-icon"><Icon className="fa-solid fa-calendar-plus" /></span><span>Booking</span></motion.a>
+      <motion.a className={`bottom-nav-item ${active === 'promos' ? 'is-active' : ''}`} href={routeHref('promos')} whileTap={{ scale: 0.96 }} transition={{ duration: 0.12 }}><Icon className="fa-solid fa-ticket" /><span>Promo</span></motion.a>
+      <motion.a className={`bottom-nav-item ${active === 'account' ? 'is-active' : ''}`} href={routeHref('account')} whileTap={{ scale: 0.96 }} transition={{ duration: 0.12 }}><Icon className="fa-regular fa-user" /><span>Akun</span></motion.a>
     </nav>}
   </div>;
 }
