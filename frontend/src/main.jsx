@@ -79,7 +79,30 @@ function CookieConsent() {
 }
 
 function App() {
-  const route = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  const [route, setRoute] = useState(() => `${window.location.pathname}${window.location.search}${window.location.hash}`);
+  useEffect(() => {
+    const syncRoute = () => setRoute(`${window.location.pathname}${window.location.search}${window.location.hash}`);
+    const onInternalLink = (event) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const anchor = event.target.closest?.('a[href]');
+      if (!anchor || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
+      const destination = new URL(anchor.href, window.location.href);
+      if (destination.origin !== window.location.origin) return;
+      const appPaths = new Set([window.location.pathname, new URL(DEV ? '/' : 'index.html', window.location.href).pathname]);
+      if (!appPaths.has(destination.pathname)) return;
+      if (destination.hash && destination.pathname === window.location.pathname && destination.search === window.location.search) return;
+      event.preventDefault();
+      if (destination.href !== window.location.href) window.history.pushState({}, '', destination.href);
+      syncRoute();
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+    document.addEventListener('click', onInternalLink);
+    window.addEventListener('popstate', syncRoute);
+    return () => {
+      document.removeEventListener('click', onInternalLink);
+      window.removeEventListener('popstate', syncRoute);
+    };
+  }, []);
   const params = new URL(route, window.location.href).searchParams;
   const legacyTab = params.get('tab');
   const requestedView = params.get('view') || ({ beranda: 'home', unit: 'units', promo: 'promos', akun: 'account', 'verifikasi-wa': 'whatsapp', verifikasi: 'kyc', 'bayar-qris': 'qris', bantuan: 'help', admin: 'admin' }[legacyTab] || legacyTab) || 'home';
