@@ -281,11 +281,40 @@ async function getBooking(id, client = pool) {
     FROM booking_bookings b JOIN catalog_devices u ON u.id=b.device_id WHERE b.id=$1`, [id]);
   return rows[0] ? publicBooking(rows[0]) : null;
 }
-async function activeReservationCount(deviceId, client = pool) {
-  const { rows } = await client.query(`SELECT count(*)::int AS total FROM booking_bookings
-    WHERE device_id=$1 AND returned_at IS NULL AND (status='approved' OR
-      (status='pending' AND (payment_method<>'qris' OR payment_status='paid' OR qris_expires_at>now())))`, [deviceId]);
-  return rows[0].total;
+const bookingReturnBufferMs = 24 * 60 * 60 * 1000;
+function bookingInterval(row) {
+  const scheduledStart = new Date(`${dateOnly(row.start_date)}T${String(row.start_time || '09:00').slice(0, 8)}+07:00`);
+  const start = row.rental_started_at ? new Date(row.rental_started_at) : scheduledStart;
+  const unitMs = row.duration_unit === 'hour' ? 3600_000 : 86400_000;
+  const baseDuration = Number(row.duration_value || row.duration_days || 0) * unitMs;
+  const bonusDuration = Number(row.bonus_duration_value || 0) * (row.bonus_duration_unit === 'hour' ? 3600_000 : 86400_000);
+  const end = row.due_at ? new Date(row.due_at) : new Date(start.getTime() + baseDuration + bonusDuration);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) return null;
+  if (row.status === 'approved' && end.getTime() <= Date.now()) return { start: start.getTime(), end: Number.POSITIVE_INFINITY };
+  return { start: start.getTime(), end: end.getTime() + bookingReturnBufferMs };
+}
+async function hasBookingCapacity(deviceId, stockQuantity, candidate, client, excludeBookingId = null) {
+  const candidateInterval = bookingInterval(candidate);
+  if (!candidateInterval || Number(stockQuantity) < 1) return false;
+  const { rows } = await client.query(`SELECT status,start_date,start_time,duration_days,duration_unit,duration_value,
+      bonus_duration_unit,bonus_duration_value,rental_started_at,due_at
+    FROM booking_bookings WHERE device_id=$1 AND ($2::bigint IS NULL OR id<>$2) AND returned_at IS NULL AND
+      (status='approved' OR (status='pending' AND (payment_method<>'qris' OR payment_status='paid' OR qris_expires_at>now())))`, [deviceId, excludeBookingId]);
+  const events = [{ at: candidateInterval.start, change: 1 }, { at: candidateInterval.end, change: -1 }];
+  for (const row of rows) {
+    const interval = bookingInterval(row);
+    if (!interval) continue;
+    const start = Math.max(candidateInterval.start, interval.start);
+    const end = Math.min(candidateInterval.end, interval.end);
+    if (start < end) events.push({ at: start, change: 1 }, { at: end, change: -1 });
+  }
+  events.sort((a, b) => a.at - b.at || a.change - b.change);
+  let occupied = 0;
+  for (const event of events) {
+    occupied += event.change;
+    if (occupied > Number(stockQuantity)) return false;
+  }
+  return true;
 }
 
 app.get('/api/v2/csrf/', (req, res) => {
@@ -357,6 +386,25 @@ app.get('/api/v2/booking-options/', async (req, res, next) => {
     const villages = JSON.parse(await fs.readFile(path.join(projectDir, 'assets/data/sumenep-villages.json'), 'utf8'));
     const { rows: rates } = await query('SELECT district,distance_km,shipping_fee FROM booking_shipping_rates WHERE is_active=true ORDER BY distance_km,district');
     return send(res, 200, { ok: true, data: { villages, shipping_rates: rates } });
+  } catch (error) { return next(error); }
+});
+
+app.get('/api/v2/booking-availability/', async (req, res, next) => {
+  try {
+    const unitId = asInt(req.query.unit_id);
+    if (!unitId) return fail(res, 'Pilih unit untuk melihat tanggal booking.', 400);
+    const unit = (await query('SELECT id FROM catalog_devices WHERE id=$1 AND is_active=true', [unitId])).rows[0];
+    if (!unit) return fail(res, 'Unit tidak ditemukan atau sedang tidak aktif.', 404);
+    const { rows } = await query(`SELECT status,start_date,start_time,duration_days,duration_unit,duration_value,
+        bonus_duration_unit,bonus_duration_value,rental_started_at,due_at
+      FROM booking_bookings WHERE device_id=$1 AND returned_at IS NULL AND
+        (status='approved' OR (status='pending' AND (payment_method<>'qris' OR payment_status='paid' OR qris_expires_at>now())))`, [unitId]);
+    const dateInJakarta = (value) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+    const bookedPeriods = rows.map(bookingInterval).filter((interval) => interval && interval.end > Date.now()).map((interval) => ({
+      start_date: dateInJakarta(interval.start),
+      end_date: Number.isFinite(interval.end) ? dateInJakarta(interval.end - 1) : null,
+    }));
+    return send(res, 200, { ok: true, data: { booked_periods: bookedPeriods } });
   } catch (error) { return next(error); }
 });
 
@@ -930,9 +978,11 @@ app.post('/api/v2/bookings/', auth, async (req, res, next) => {
         if (validation.error) return fail(res, validation.error);
         promo = validation.promo; discount = validation.discount; shippingDiscount = validation.shipping_discount; bonus = validation.bonus;
       }
-      const reserved = await client.query(`SELECT count(*)::int AS total FROM booking_bookings WHERE device_id=$1 AND returned_at IS NULL AND
-        (status='approved' OR (status='pending' AND (payment_method<>'qris' OR payment_status='paid' OR qris_expires_at>now())))`, [unit.id]);
-      if (reserved.rows[0].total >= Number(unit.stock_quantity)) return fail(res, 'Stok unit sedang habis. Silakan pilih unit lain atau coba lagi nanti.');
+      const hasCapacity = await hasBookingCapacity(unit.id, unit.stock_quantity, {
+        start_date: startDate, start_time: startTime, duration_unit: durationUnit, duration_value: value,
+        bonus_duration_unit: bonus?.unit || '', bonus_duration_value: bonus?.value || 0,
+      }, client);
+      if (!hasCapacity) return fail(res, 'Unit tidak tersedia pada jadwal tersebut. Sisakan minimal 24 jam setelah pengembalian sebelum booking berikutnya, atau pilih durasi dan unit lain.');
       const total = Math.max(0, baseTotal - discount) + Math.max(0, shipping - shippingDiscount);
       const bookingCode = `IGD-${localDate().replaceAll('-','').slice(2)}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
       let paymentStatus = 'unpaid'; let qr = {}; let qrError = '';
@@ -997,25 +1047,34 @@ app.patch('/api/v2/admin/bookings/:id/status/', auth, async (req, res, next) => 
     const status = String(req.body?.status || ''); const note = String(req.body?.admin_note || '').trim();
     if (!['pending','approved','rejected','completed','cancelled'].includes(status)) return fail(res, 'Status booking tidak valid.');
     if (note.length > 500) return fail(res, 'Catatan admin maksimal 500 karakter.');
-    const { rows: priorRows } = await query('SELECT * FROM booking_bookings WHERE id=$1', [asInt(req.params.id)]); const prior = priorRows[0];
-    if (!prior) return fail(res, 'Booking tidak ditemukan.', 404);
-    let paymentStatus = String(req.body?.payment_status || prior.payment_status);
-    if (!['unpaid','pending_verification','paid'].includes(paymentStatus)) paymentStatus = prior.payment_status;
-    if (status === 'approved' && prior.payment_method === 'qris' && paymentStatus !== 'paid') return fail(res, 'Booking QRIS hanya dapat disetujui setelah pembayaran lunas.', 409);
-    if (status === 'completed' && prior.status !== 'completed' && !prior.return_requested_at) return fail(res, 'Pelanggan harus mengajukan pengembalian sebelum booking diselesaikan.', 409);
-    const fields = [status,paymentStatus,note]; let setClause = 'status=$1,payment_status=$2,admin_note=$3';
-    if (status === 'approved' && (!prior.approved_at || !prior.due_at)) {
-      const startAt = new Date(`${dateOnly(prior.start_date)}T${prior.start_time || '09:00'}+07:00`);
-      const begins = startAt < new Date() ? new Date() : startAt;
-      const baseDuration = prior.duration_unit === 'hour' ? Number(prior.duration_value) * 3600_000 : Number(prior.duration_value) * 86400_000;
-      const bonusDuration = prior.bonus_duration_unit === 'hour' ? Number(prior.bonus_duration_value || 0) * 3600_000 : Number(prior.bonus_duration_value || 0) * 86400_000;
-      const ends = new Date(begins.getTime() + baseDuration + bonusDuration);
-      setClause += ',approved_at=COALESCE(approved_at,now()),rental_started_at=COALESCE(rental_started_at,$4),due_at=COALESCE(due_at,$5)'; fields.push(begins, ends);
-    }
-    if (status === 'completed') setClause += ',returned_at=COALESCE(returned_at,now())';
-    fields.push(prior.id);
-    await query(`UPDATE booking_bookings SET ${setClause} WHERE id=$${fields.length}`, fields);
-    const updated = await getBooking(prior.id);
+    const result = await withTransaction(async (client) => {
+      const { rows: priorRows } = await client.query('SELECT * FROM booking_bookings WHERE id=$1 FOR UPDATE', [asInt(req.params.id)]);
+      const prior = priorRows[0];
+      if (!prior) return { error: 'Booking tidak ditemukan.', status: 404 };
+      let paymentStatus = String(req.body?.payment_status || prior.payment_status);
+      if (!['unpaid','pending_verification','paid'].includes(paymentStatus)) paymentStatus = prior.payment_status;
+      if (status === 'approved' && prior.payment_method === 'qris' && paymentStatus !== 'paid') return { error: 'Booking QRIS hanya dapat disetujui setelah pembayaran lunas.', status: 409 };
+      if (status === 'completed' && prior.status !== 'completed' && !prior.return_requested_at) return { error: 'Pelanggan harus mengajukan pengembalian sebelum booking diselesaikan.', status: 409 };
+      const fields = [status,paymentStatus,note]; let setClause = 'status=$1,payment_status=$2,admin_note=$3';
+      if (status === 'approved' && (!prior.approved_at || !prior.due_at)) {
+        const { rows: [unit] } = await client.query('SELECT id,stock_quantity FROM catalog_devices WHERE id=$1 FOR UPDATE', [prior.device_id]);
+        if (!unit) return { error: 'Unit booking tidak ditemukan.', status: 409 };
+        const startAt = new Date(`${dateOnly(prior.start_date)}T${prior.start_time || '09:00'}+07:00`);
+        const begins = prior.rental_started_at ? new Date(prior.rental_started_at) : startAt < new Date() ? new Date() : startAt;
+        const baseDuration = prior.duration_unit === 'hour' ? Number(prior.duration_value) * 3600_000 : Number(prior.duration_value) * 86400_000;
+        const bonusDuration = prior.bonus_duration_unit === 'hour' ? Number(prior.bonus_duration_value || 0) * 3600_000 : Number(prior.bonus_duration_value || 0) * 86400_000;
+        const ends = prior.due_at ? new Date(prior.due_at) : new Date(begins.getTime() + baseDuration + bonusDuration);
+        const hasCapacity = await hasBookingCapacity(prior.device_id, unit.stock_quantity, { ...prior, rental_started_at: begins, due_at: ends }, client, prior.id);
+        if (!hasCapacity) return { error: 'Jadwal tidak memenuhi jarak pengembalian minimal 24 jam sebelum booking berikutnya. Hubungi pelanggan atau atur ulang jadwal sebelum menyetujui.', status: 409 };
+        setClause += ',approved_at=COALESCE(approved_at,now()),rental_started_at=COALESCE(rental_started_at,$4),due_at=COALESCE(due_at,$5)'; fields.push(begins, ends);
+      }
+      if (status === 'completed') setClause += ',returned_at=COALESCE(returned_at,now())';
+      fields.push(prior.id);
+      await client.query(`UPDATE booking_bookings SET ${setClause} WHERE id=$${fields.length}`, fields);
+      return { prior, updated: await getBooking(prior.id, client) };
+    });
+    if (result.error) return fail(res, result.error, result.status);
+    const { prior, updated } = result;
     if (prior.status !== updated.status) {
       const labels = { approved:'disetujui',rejected:'ditolak',completed:'selesai',cancelled:'dibatalkan',pending:'menunggu ditinjau' };
       await createNotification(prior.user_id,'booking_status','Status booking diperbarui',`Booking ${prior.booking_code} ${labels[updated.status]} oleh admin.`);

@@ -200,6 +200,7 @@ export const adminApi = {
 
 export const bookingApi = {
   options: () => apiRequest('/booking-options/'),
+  availability: (unitId) => apiRequest(`/booking-availability/?unit_id=${encodeURIComponent(unitId)}`),
   list: () => apiRequest('/bookings/'),
   validateVoucher: (form) => apiRequest('/vouchers/validate/', { method: 'POST', body: JSON.stringify(form) }),
   create: (form) => apiRequest('/bookings/', { method: 'POST', body: JSON.stringify(form) }),

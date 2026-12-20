@@ -387,11 +387,16 @@ html[data-theme="dark"] .sys-lang-menu{background:rgba(8,25,48,.98);border-color
 .co-calendar-weekdays,.co-calendar-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
 .co-calendar-weekdays{margin-bottom:5px;color:#8996a9;font-size:9px;font-weight:800}
 .co-calendar-days{grid-auto-rows:34px}
-.co-calendar-day{width:100%;height:34px;border:0;border-radius:9px;background:transparent;color:#253955;font:500 11px 'Plus Jakarta Sans',system-ui,sans-serif;cursor:pointer}
+.co-calendar-day{position:relative;width:100%;height:34px;border:0;border-radius:9px;background:transparent;color:#253955;font:500 11px 'Plus Jakarta Sans',system-ui,sans-serif;cursor:pointer}
 .co-calendar-day:hover,.co-calendar-day:focus-visible{outline:0;background:#eef6ff;color:#126fbd}
 .co-calendar-day.is-selected{background:#168cff;color:#fff;font-weight:800}
 .co-calendar-day.is-today:not(.is-selected){box-shadow:inset 0 0 0 1px #168cff;color:#1478ca;font-weight:800}
 .co-calendar-day:disabled{color:#c5ccd6;cursor:not-allowed}
+.co-calendar-day.has-booking:not(.is-selected){background:#f1ecff;color:#6550aa;font-weight:700}
+.co-calendar-day.has-booking:after{content:"";position:absolute;left:50%;bottom:2px;width:4px;height:4px;border-radius:50%;background:#8b6fe8;transform:translateX(-50%)}
+.co-calendar-day.has-booking.is-selected:after{background:#fff}
+.co-calendar-legend{display:flex;align-items:center;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #e8edf4;color:var(--muted);font-size:8px;line-height:1.4}
+.co-calendar-legend>span{width:6px;height:6px;flex:0 0 6px;border-radius:50%;background:#8b6fe8}
 @media(max-width:640px){.co-select-trigger{min-height:42px;padding:9px 12px}.co-select-menu{max-height:min(240px,40vh)}.co-calendar-panel{width:100%;max-width:300px}}
 
 /* Liquid glass untuk seluruh formulir checkout */
