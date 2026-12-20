@@ -1,5 +1,4 @@
 import { Icon } from './icons.jsx';
-import { MotionConfig, motion } from 'motion/react';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DialogProvider } from './dialogs.jsx';
@@ -126,7 +125,7 @@ function App() {
   const hideChrome = isAuthView || view.startsWith('account-');
   return <>
     {!hideChrome && <SiteChrome view={view} hideHeader={view === 'kyc'} />}
-    <MotionConfig reducedMotion="user"><PageErrorBoundary key={route}><React.Suspense fallback={<main className="flow-page"><section className="flow-card"><LoadingState label="Memuat halaman" variant="form" /></section></main>}><motion.div key={route} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease: 'easeOut' }}>{page}</motion.div></React.Suspense></PageErrorBoundary></MotionConfig>
+    <PageErrorBoundary key={route}><React.Suspense fallback={<main className="flow-page"><section className="flow-card"><LoadingState label="Memuat halaman" variant="form" /></section></main>}><React.Fragment key={route}>{page}</React.Fragment></React.Suspense></PageErrorBoundary>
   </>;
 }
 
