@@ -4,6 +4,8 @@ services:
     runtime: node
     plan: free
     region: singapore
+    domains:
+      - igadgetphone.web.id
     buildCommand: npm ci --prefix backend && npm ci --prefix frontend --include=dev && npm run build --prefix frontend
     startCommand: npm start --prefix backend
     healthCheckPath: /api/v2/health/
