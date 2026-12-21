@@ -70,9 +70,7 @@ function RouteLoadingState({ view }) {
     [label, variant] = adminStates[section] || adminStates.overview;
   }
   const flowView = ['login', 'register', 'qris', 'whatsapp', 'kyc', 'help'].includes(view);
-  return <main className={flowView ? 'flow-page route-loading-page' : 'page-shell app-page route-loading-page'}>
-    {flowView ? <section className="flow-card route-loading-card"><LoadingState label={label} variant={variant} /></section> : <LoadingState label={label} variant={variant} />}
-  </main>;
+  return <main className={flowView ? 'flow-page route-loading-page' : 'page-shell app-page route-loading-page'}><LoadingState label={label} variant={variant} /></main>;
 }
 
 
