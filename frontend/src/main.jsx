@@ -1,4 +1,5 @@
 import { Icon } from './icons.jsx';
+import { MotionConfig, motion, useAnimationControls } from 'motion/react';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DialogProvider } from './dialogs.jsx';
@@ -80,6 +81,19 @@ function CookieConsent() {
 
 function App() {
   const [route, setRoute] = useState(() => `${window.location.pathname}${window.location.search}${window.location.hash}`);
+  const pageAnimation = useAnimationControls();
+  const previousRoute = React.useRef(route);
+  React.useLayoutEffect(() => {
+    if (previousRoute.current === route) return;
+    previousRoute.current = route;
+    const reduceMotion = document.documentElement.dataset.reduceMotion === '1' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) {
+      pageAnimation.set({ opacity: 1, y: 0 });
+      return;
+    }
+    pageAnimation.set({ opacity: 0, y: 7 });
+    pageAnimation.start({ opacity: 1, y: 0, transition: { duration: 0.18, ease: 'easeOut' } });
+  }, [route, pageAnimation]);
   useEffect(() => {
     const syncRoute = () => setRoute(`${window.location.pathname}${window.location.search}${window.location.hash}`);
     const onInternalLink = (event) => {
@@ -125,7 +139,7 @@ function App() {
   const hideChrome = isAuthView || view.startsWith('account-');
   return <>
     {!hideChrome && <SiteChrome view={view} hideHeader={view === 'kyc'} />}
-    <PageErrorBoundary key={route}><React.Suspense fallback={<main className="flow-page"><section className="flow-card"><LoadingState label="Memuat halaman" variant="form" /></section></main>}><React.Fragment key={route}>{page}</React.Fragment></React.Suspense></PageErrorBoundary>
+    <MotionConfig reducedMotion="user"><motion.div animate={pageAnimation} initial={false} style={{ minWidth: 0 }}><PageErrorBoundary key={route}><React.Suspense fallback={<main className="flow-page"><section className="flow-card"><LoadingState label="Memuat halaman" variant="form" /></section></main>}><React.Fragment key={route}>{page}</React.Fragment></React.Suspense></PageErrorBoundary></motion.div></MotionConfig>
   </>;
 }
 
