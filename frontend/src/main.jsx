@@ -36,6 +36,45 @@ class PageErrorBoundary extends React.Component {
   }
 }
 
+function RouteLoadingState({ view }) {
+  const routeStates = {
+    home: ['Memuat beranda', 'home'],
+    units: ['Memuat katalog unit', 'cards'],
+    promos: ['Memuat promo', 'promos'],
+    login: ['Memuat halaman masuk', 'auth'],
+    register: ['Memuat halaman pendaftaran', 'auth'],
+    booking: ['Menyiapkan formulir booking', 'form'],
+    bookings: ['Memuat riwayat booking', 'list'],
+    qris: ['Memeriksa pembayaran QRIS', 'payment'],
+    account: ['Memuat akun', 'profile'],
+    whatsapp: ['Memuat verifikasi WhatsApp', 'verification'],
+    kyc: ['Memuat verifikasi identitas', 'verification'],
+    help: ['Memuat pusat bantuan', 'help'],
+    admin: ['Memuat dashboard admin', 'dashboard'],
+    'account-info': ['Memuat informasi akun', 'settings'],
+    'account-security': ['Memuat keamanan akun', 'settings'],
+    'account-more': ['Memuat pengaturan akun', 'settings'],
+  };
+  let [label, variant] = routeStates[view] || ['Menyiapkan halaman', 'cards'];
+  if (view === 'admin') {
+    const section = new URLSearchParams(window.location.search).get('section') || 'overview';
+    const adminStates = {
+      overview: ['Memuat ringkasan admin', 'dashboard'],
+      bookings: ['Memuat daftar booking admin', 'list'],
+      units: ['Memuat unit admin', 'cards'],
+      promos: ['Memuat promo admin', 'promos'],
+      users: ['Memuat pengguna admin', 'list'],
+      areas: ['Memuat wilayah booking', 'dashboard'],
+      analysis: ['Memuat analisis booking', 'dashboard'],
+    };
+    [label, variant] = adminStates[section] || adminStates.overview;
+  }
+  const flowView = ['login', 'register', 'qris', 'whatsapp', 'kyc', 'help'].includes(view);
+  return <main className={flowView ? 'flow-page route-loading-page' : 'page-shell app-page route-loading-page'}>
+    {flowView ? <section className="flow-card route-loading-card"><LoadingState label={label} variant={variant} /></section> : <LoadingState label={label} variant={variant} />}
+  </main>;
+}
+
 
 
 
@@ -139,7 +178,7 @@ function App() {
   const hideChrome = isAuthView || view.startsWith('account-');
   return <>
     {!hideChrome && <SiteChrome view={view} hideHeader={view === 'kyc'} />}
-    <MotionConfig reducedMotion="user"><motion.div animate={pageAnimation} initial={false} style={{ minWidth: 0 }}><PageErrorBoundary key={route}><React.Suspense fallback={<main className="flow-page"><section className="flow-card"><LoadingState label="Memuat halaman" variant="form" /></section></main>}><React.Fragment key={route}>{page}</React.Fragment></React.Suspense></PageErrorBoundary></motion.div></MotionConfig>
+    <MotionConfig reducedMotion="user"><motion.div animate={pageAnimation} initial={false} style={{ minWidth: 0 }}><PageErrorBoundary key={route}><React.Suspense fallback={<RouteLoadingState view={view} />}><React.Fragment key={route}>{page}</React.Fragment></React.Suspense></PageErrorBoundary></motion.div></MotionConfig>
   </>;
 }
 
