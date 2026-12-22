@@ -194,6 +194,10 @@ async function putMedia({ file, ownerId = null, kind, isPrivate = true, maxBytes
 }
 function localDate() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
 function dateOnly(value) { return value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10); }
+function formatBookingDate(value) {
+  const date = value instanceof Date ? value : new Date(`${String(value || '').slice(0, 10)}T00:00:00+07:00`);
+  return new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(date);
+}
 function publicUnit(row) { return { id: row.id, slug: row.slug, name: row.name, series: row.series, color: row.color || '', storage: row.storage || '', rate_1h: row.rate_1h, rate_6h: row.rate_6h, rate_12h: row.rate_12h, daily_rate: row.daily_rate, stock_quantity: row.stock_quantity, available_stock: row.available_stock ?? row.stock_quantity, description: row.description || '', image_path: row.image_path || '', is_active: row.is_active }; }
 function publicPromo(row) { return { id: row.id, title: row.title, description: row.description, promo_type: row.promo_type, promo_value: row.promo_value || '', voucher_code: row.voucher_code || '', min_booking_amount: Number(row.min_booking_amount || 0), max_discount: row.max_discount == null ? null : Number(row.max_discount), usage_limit: row.usage_limit == null ? null : Number(row.usage_limit), usage_count: Number(row.usage_count || 0), per_user_limit: Number(row.per_user_limit ?? 1), eligible_series: row.eligible_series || [], first_booking_only: !!row.first_booking_only, starts_on: row.starts_on, ends_on: row.ends_on, is_active: row.is_active }; }
 function publicBooking(row) { return { ...row, device: row.device_id, user_id: row.user_id, promo_id: row.promo_id, unit_name: row.unit_name, unit_image: row.unit_image }; }
@@ -265,9 +269,11 @@ async function notifyAdmins(kind, title, message, target = '?view=admin&section=
 }
 async function sendWhatsApp(target, message) {
   const gateway = process.env.WA_GATEWAY_URL; const token = process.env.WA_GATEWAY_TOKEN;
-  if (!gateway || !token || !target) return false;
-  const body = new URLSearchParams({ target, message });
-  const response = await fetch(gateway, { method: 'POST', headers: { Authorization: token, 'Content-Type': 'application/x-www-form-urlencoded' }, body, signal: AbortSignal.timeout(15_000) });
+  if (!gateway || !token || !target) {
+    console.warn('Notifikasi WhatsApp admin dilewati: WA_GATEWAY_URL, WA_GATEWAY_TOKEN, atau WA_ADMIN_NUMBER belum diatur.');
+    return false;
+  }
+  const response = await fetch(gateway, { method: 'POST', headers: { Authorization: token, 'Content-Type': 'application/json' }, body: JSON.stringify({ target, message }), signal: AbortSignal.timeout(15_000) });
   const result = await response.json();
   if (!response.ok || result.status === false) throw new Error('WhatsApp gateway rejected the message.');
   return true;
@@ -1021,7 +1027,7 @@ app.post('/api/v2/bookings/', auth, async (req, res, next) => {
           `Pelanggan: ${booking.renter_name}`,
           `WhatsApp pelanggan: ${booking.renter_phone}`,
           `Unit: ${unitName}`,
-          `Jadwal: ${booking.start_date} pukul ${booking.start_time}`,
+          `Jadwal: ${formatBookingDate(booking.start_date)} pukul ${String(booking.start_time || '').slice(0, 5)} WIB`,
           `Durasi: ${booking.duration_value} ${booking.duration_unit === 'hour' ? 'jam' : 'hari'}`,
           `Total: Rp${Number(booking.estimated_total || 0).toLocaleString('id-ID')}`,
           `Pembayaran: ${booking.payment_method.toUpperCase()} (${booking.payment_status})`,
