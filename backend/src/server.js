@@ -263,6 +263,15 @@ async function notifyAdmins(kind, title, message, target = '?view=admin&section=
   const { rows } = await query("SELECT id FROM accounts_customers WHERE role='admin' AND COALESCE(account_status,'active')='active'");
   await Promise.all(rows.map((row) => createNotification(row.id, kind, title, message, target)));
 }
+async function sendWhatsApp(target, message) {
+  const gateway = process.env.WA_GATEWAY_URL; const token = process.env.WA_GATEWAY_TOKEN;
+  if (!gateway || !token || !target) return false;
+  const body = new URLSearchParams({ target, message });
+  const response = await fetch(gateway, { method: 'POST', headers: { Authorization: token, 'Content-Type': 'application/x-www-form-urlencoded' }, body, signal: AbortSignal.timeout(15_000) });
+  const result = await response.json();
+  if (!response.ok || result.status === false) throw new Error('WhatsApp gateway rejected the message.');
+  return true;
+}
 async function notifyAll(ids, kind, title, message, target) { await Promise.all(ids.filter(Boolean).map((id) => createNotification(id, kind, title, message, target))); }
 async function sendPush(notificationId) {
   if (!pushPublicKey || !pushPrivateKey) return;
@@ -1003,6 +1012,24 @@ app.post('/api/v2/bookings/', auth, async (req, res, next) => {
       const { booking, message, unitName } = result;
       if (!booking) return;
       await notifyAdmins('booking_new','Booking baru masuk',`${c.full_name} mengajukan rental ${unitName} (${booking.booking_code}).`);
+      const adminWhatsApp = String(process.env.WA_ADMIN_NUMBER || '').replace(/\D/g, '');
+      if (adminWhatsApp) {
+        const whatsappMessage = [
+          'Pesanan baru iGadget Phone',
+          `Kode: ${booking.booking_code}`,
+          `Pelanggan: ${booking.renter_name}`,
+          `WhatsApp pelanggan: ${booking.renter_phone}`,
+          `Unit: ${unitName}`,
+          `Jadwal: ${booking.start_date} pukul ${booking.start_time}`,
+          `Durasi: ${booking.duration_value} ${booking.duration_unit === 'hour' ? 'jam' : 'hari'}`,
+          `Total: Rp${Number(booking.estimated_total || 0).toLocaleString('id-ID')}`,
+          `Pembayaran: ${booking.payment_method.toUpperCase()} (${booking.payment_status})`,
+          `Pengantaran: ${booking.delivery_method === 'delivery' ? `${booking.delivery_address}, ${booking.village}, ${booking.district}` : 'Ambil di outlet'}`,
+          booking.notes ? `Catatan: ${booking.notes}` : '',
+        ].filter(Boolean).join('\n');
+        try { await sendWhatsApp(adminWhatsApp, whatsappMessage); }
+        catch (error) { console.error('Gagal mengirim notifikasi booking ke WhatsApp admin:', error.message); }
+      }
       return send(res, 201, { ok: true, message, data: booking });
     }
   } catch (error) { return next(error); }

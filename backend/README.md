@@ -20,7 +20,7 @@ Login menerima hash bcrypt lama dan hash PBKDF2 Django yang sudah tersimpan. Reg
 
 ## Konfigurasi opsional
 
-- WhatsApp: `WA_GATEWAY_URL`, `WA_GATEWAY_TOKEN`.
+- WhatsApp: `WA_GATEWAY_URL`, `WA_GATEWAY_TOKEN`, dan `WA_ADMIN_NUMBER` (nomor admin format internasional, misalnya `6281234567890`). Booking baru dikirim ke WhatsApp admin melalui gateway yang sama dengan OTP.
 - Web Push: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY_PATH`, `VAPID_SUBJECT`.
 - Midtrans: `MIDTRANS_SERVER_KEY`, `MIDTRANS_IS_PRODUCTION`, dan `MIDTRANS_ENABLED`.
 - CORS: `CORS_ORIGINS` berisi daftar origin frontend dipisahkan koma.
