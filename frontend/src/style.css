@@ -213,6 +213,7 @@ a { color: inherit; text-decoration: none; }
 .transaction-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
 .transaction-actions .button { min-height: 36px; padding: 0 12px; font-size: 11px; }
 .transaction-admin-note { margin: 0 16px 14px; padding: 9px 11px; border-radius: 10px; background: var(--surface-soft); color: var(--muted); font-size: 11px; }
+.transaction-page > .section-head { margin-bottom: 20px; }
 
 /* QRIS Payment card */
 .payment-card {
@@ -697,14 +698,34 @@ html[data-theme="dark"] .loading-unit-image { background-color: #112947; }
 @media (max-width: 640px) {
   .loading-promo-card:nth-child(3), .loading-help-row:nth-child(n+4), .loading-settings-row:nth-child(3) { display: none; }
   .flow-page { padding: 37px 0 55px; }
+  .transaction-page { padding: 28px 15px 74px; }
+  .transaction-page > .section-head { align-items: center; gap: 10px; margin-bottom: 18px; }
+  .transaction-page > .section-head .eyebrow { margin-bottom: 5px; font-size: 9px; letter-spacing: 1.2px; }
+  .transaction-page > .section-head h1 { font-size: 27px; letter-spacing: -1px; }
+  .transaction-page > .section-head .button { min-height: 39px; padding: 0 11px; border-radius: 11px; font-size: 10px; }
+  .transaction-tools { gap: 10px; margin-bottom: 14px; }
+  .transaction-search { min-height: 44px; border-radius: 12px; }
+  .transaction-filters { flex-wrap: wrap; gap: 7px; }
+  .transaction-filters button { min-height: 32px; padding: 0 12px; font-size: 11px; }
+  .transaction-list { gap: 11px; }
+  .transaction-card { border-radius: 14px; }
   .flow-card { padding: 23px 18px; }
   .form-grid { grid-template-columns: 1fr; gap: 15px; }
-  .transaction-card-head { min-height: 58px; padding: 10px 12px; }
-  .transaction-product { padding: 14px 12px; }
-  .transaction-product-image { width: 54px; height: 54px; flex-basis: 54px; }
-  .transaction-card-foot { align-items: flex-start; flex-direction: column; padding: 12px; }
+  .transaction-card-head { min-height: 54px; padding: 9px 11px; }
+  .transaction-icon { width: 31px; height: 31px; flex-basis: 31px; border-radius: 9px; font-size: 12px; }
+  .transaction-code b { font-size: 11px; }
+  .transaction-code small { font-size: 10px; }
+  .transaction-card-head .status-pill { padding: 5px 8px; font-size: 9px; }
+  .transaction-product { gap: 10px; padding: 12px 11px; }
+  .transaction-product-image { width: 50px; height: 50px; flex-basis: 50px; border-radius: 10px; }
+  .transaction-product h2 { font-size: 13px; }
+  .transaction-product p, .transaction-product small { font-size: 10px; }
+  .transaction-card-foot { align-items: center; flex-direction: row; gap: 8px; padding: 11px; }
+  .transaction-total small { font-size: 9px; }
+  .transaction-total b { font-size: 13px; }
   .transaction-actions { width: 100%; justify-content: flex-start; }
-  .transaction-actions .button { flex: 1; }
+  .transaction-actions { width: auto; }
+  .transaction-actions .button { min-height: 33px; flex: 0 1 auto; padding: 0 9px; font-size: 10px; }
   .flow-page > .section-head { align-items: flex-start; gap: 12px; }
   .flow-page > .section-head .button { font-size: 11px; padding: 0 12px; }
   .payment-card { margin: 0; }
