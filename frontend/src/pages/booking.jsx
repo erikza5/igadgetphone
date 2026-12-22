@@ -88,7 +88,7 @@ function BookingPage() {
     setBusy(true); setError('');
     try {
       const result = await bookingApi.create({ ...form, unit_id: Number(unitId), promo_id: form.promo_id ? Number(form.promo_id) : '' });
-      window.location.href = form.payment_method === 'qris' ? routeHref('qris', { code: result.data.booking_code }) : routeHref('bookings');
+      window.location.href = routeHref('qris', { code: result.data.booking_code });
     } catch (reason) { setError(reason.message); }
     finally { setBusy(false); }
   }
