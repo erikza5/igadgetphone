@@ -26,6 +26,8 @@ function BookingsPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [refresh, setRefresh] = useState(0);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
   useEffect(() => { bookingApi.list().then((result) => setItems(result.data)).catch((reason) => setError(reason.message)).finally(() => setLoading(false)); }, [refresh]);
   async function perform(id, action) {
     setBusyId(id); setError('');
@@ -34,12 +36,30 @@ function BookingsPage() {
     finally { setBusyId(null); }
   }
   async function cancelBooking(id) { if (await confirm({ title: 'Batalkan booking?', message: 'Booking ini akan dibatalkan. QRIS yang masih aktif juga akan dibatalkan.', confirmLabel: 'Batalkan booking', tone: 'danger' })) perform(id, bookingApi.cancel); }
+  const statusTabs = [['all', 'Semua'], ['pending', 'Menunggu'], ['approved', 'Disetujui'], ['completed', 'Selesai'], ['cancelled', 'Dibatalkan']];
+  const statusLabels = { pending: 'Menunggu', approved: 'Disetujui', rejected: 'Ditolak', completed: 'Selesai', cancelled: 'Dibatalkan' };
+  const dateLabel = (value) => {
+    const iso = String(value || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return 'Jadwal belum tersedia';
+    return new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${iso}T00:00:00+07:00`));
+  };
+  const filteredItems = items.filter((booking) => {
+    const matchesStatus = statusFilter === 'all' || booking.status === statusFilter || (statusFilter === 'cancelled' && booking.status === 'rejected');
+    const term = search.trim().toLocaleLowerCase('id-ID');
+    const matchesSearch = !term || `${booking.booking_code} ${booking.unit_name} ${booking.payment_method}`.toLocaleLowerCase('id-ID').includes(term);
+    return matchesStatus && matchesSearch;
+  });
   return <SiteShell view="bookings"><main className="flow-page"><div className="section-head"><div><p className="eyebrow">AKUN PELANGGAN</p><h1>Booking saya.</h1></div><a className="button button-dark" href={routeHref('booking')}>Booking baru <span>→</span></a></div>
     {error && <p className="form-error" role="alert">{error}</p>}
-    {loading ? <LoadingState label="Memuat riwayat booking" variant="list" /> : items.length === 0 && !error && <p className="state-message">Belum ada booking. <a href={routeHref('booking')}>Pilih unit untuk mulai.</a></p>}
-    <div className="booking-list">{items.map((booking) => <article className="booking-item" key={booking.id}>
-      <div className="booking-item-main"><p className="eyebrow">{booking.booking_code}</p><h2>{booking.unit_name}</h2><p>{booking.start_date || 'Jadwal belum tersedia'} · {booking.duration_value} {booking.duration_unit === 'hour' ? 'jam' : 'hari'}</p><p>{booking_status(booking.status)} · {booking.payment_status === 'paid' ? 'Lunas' : booking.payment_method.toUpperCase()}</p><b>{rupiah(booking.estimated_total)}</b>{booking.admin_note && <p className="notice-box">Catatan admin: {booking.admin_note}</p>}{booking.status === 'approved' && booking.due_at && <RentalTimer booking={booking} />}</div>
-      <div className="booking-actions">{booking.status === 'pending' && (booking.payment_method === 'qris' || booking.payment_method === 'cod') && <a className="text-action" href={routeHref('qris', { code: booking.booking_code })}>{booking.payment_method === 'qris' && booking.payment_status !== 'paid' ? 'Lihat QRIS / status' : 'Lihat status booking'}</a>}{booking.status === 'pending' && booking.payment_status !== 'paid' && <button className="button button-quiet" disabled={busyId === booking.id} onClick={() => cancelBooking(booking.id)}>Batalkan</button>}{booking.status === 'approved' && !booking.return_requested_at && <button className="button button-quiet" disabled={busyId === booking.id} onClick={() => perform(booking.id, bookingApi.requestReturn)}>Ajukan pengembalian</button>}{booking.return_requested_at && <span className="unit-stock">Menunggu konfirmasi pengembalian</span>}</div>
+    {!loading && items.length > 0 && <div className="transaction-tools"><label className="transaction-search"><Icon className="fa-solid fa-magnifying-glass"/><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari kode atau unit" aria-label="Cari transaksi" /></label><div className="transaction-filters" role="tablist" aria-label="Filter status booking">{statusTabs.map(([value, label]) => <button type="button" role="tab" aria-selected={statusFilter === value} className={statusFilter === value ? 'is-active' : ''} key={value} onClick={() => setStatusFilter(value)}>{label}</button>)}</div></div>}
+    {loading ? <LoadingState label="Memuat riwayat booking" variant="list" /> : items.length === 0 && !error ? <p className="state-message">Belum ada booking. <a href={routeHref('booking')}>Pilih unit untuk mulai.</a></p> : null}
+    {!loading && items.length > 0 && filteredItems.length === 0 && <p className="state-message">Transaksi tidak ditemukan.</p>}
+    <div className="transaction-list">{filteredItems.map((booking) => <article className="transaction-card" key={booking.id}>
+      <header className="transaction-card-head"><span className="transaction-icon"><Icon className="fa-solid fa-receipt"/></span><div className="transaction-code"><b>{booking.booking_code}</b><small>{dateLabel(booking.created_at)}</small></div><span className={`status-pill status-${booking.status}`}>{statusLabels[booking.status] || booking_status(booking.status)}</span></header>
+      <div className="transaction-product"><div className="transaction-product-image">{booking.unit_image ? <img src={assetUrl(booking.unit_image)} alt={booking.unit_name}/> : <Icon className="fa-solid fa-mobile-screen-button"/>}</div><div><h2>{booking.unit_name}</h2><p>{dateLabel(booking.start_date)} · {String(booking.start_time || '').slice(0, 5)} WIB</p><small>{booking.duration_value} {booking.duration_unit === 'hour' ? 'jam' : 'hari'} · {booking.payment_method.toUpperCase()}</small></div></div>
+      {booking.admin_note && <p className="transaction-admin-note">Catatan admin: {booking.admin_note}</p>}
+      {booking.status === 'approved' && booking.due_at && <RentalTimer booking={booking}/>}
+      <footer className="transaction-card-foot"><div className="transaction-total"><small>Total transaksi</small><b>{rupiah(booking.estimated_total)}</b></div><div className="transaction-actions">{booking.status === 'pending' && (booking.payment_method === 'qris' || booking.payment_method === 'cod') && <a className="button button-quiet" href={routeHref('qris', { code: booking.booking_code })}>{booking.payment_method === 'qris' && booking.payment_status !== 'paid' ? 'Lihat QRIS' : 'Lihat status'}</a>}{booking.status === 'pending' && booking.payment_status !== 'paid' && <button className="button button-quiet" disabled={busyId === booking.id} onClick={() => cancelBooking(booking.id)}>Batalkan</button>}{booking.status === 'approved' && !booking.return_requested_at && <button className="button button-primary" disabled={busyId === booking.id} onClick={() => perform(booking.id, bookingApi.requestReturn)}>Ajukan pengembalian</button>}{booking.return_requested_at && <span className="unit-stock">Menunggu konfirmasi pengembalian</span>}</div></footer>
     </article>)}</div>
   </main></SiteShell>;
 }
