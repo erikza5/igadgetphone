@@ -1011,7 +1011,8 @@ app.post('/api/v2/bookings/', auth, async (req, res, next) => {
     if (!res.headersSent) {
       const { booking, message, unitName } = result;
       if (!booking) return;
-      await notifyAdmins('booking_new','Booking baru masuk',`${c.full_name} mengajukan rental ${unitName} (${booking.booking_code}).`);
+      try { await notifyAdmins('booking_new','Booking baru masuk',`${c.full_name} mengajukan rental ${unitName} (${booking.booking_code}).`); }
+      catch (error) { console.error('Gagal membuat notifikasi booking untuk admin:', error.message); }
       const adminWhatsApp = String(process.env.WA_ADMIN_NUMBER || '').replace(/\D/g, '');
       if (adminWhatsApp) {
         const whatsappMessage = [
