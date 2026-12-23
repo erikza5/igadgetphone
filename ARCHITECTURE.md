@@ -1,158 +1,118 @@
-# Arsitektur Target iGadget Phone
+# Arsitektur iGadget Phone
 
-Dokumen ini menetapkan arsitektur target mengikuti lapisan pada diagram, dengan alur bisnis rental iPhone yang sudah ada sebagai acuan. Web berjalan melalui React dan Django; MySQL lama hanya menjadi sumber opsional untuk impor data satu kali ke PostgreSQL.
+Dokumen ini menjelaskan arsitektur aplikasi **iGadget Phone** yang berjalan saat ini (production & local development). Aplikasi menggunakan arsitektur **SPA React + API Monolith Node.js/Express + PostgreSQL** yang disajikan sebagai satu layanan terpadu.
 
-## Gambaran target
+## Gambaran Arsitektur
 
 ```mermaid
 flowchart TB
-    web[Web client<br/>JavaScript + React]
-    gateway[API Gateway + Load Balancer<br/>HTTPS REST / GraphQL]
-    django[Backend services<br/>Python + Django]
-    cpp[C++ media worker]
-    pg[(PostgreSQL<br/>data transaksional)]
-    redis[(Redis<br/>cache dan data sementara)]
-    cass[(Cassandra<br/>event/audit volume tinggi)]
-    mqtt[MQTT broker<br/>event real-time]
-    store[Haystack-style object store<br/>Store + Directory + Cache]
-    cdn[CDN]
+    user[Browser / PWA<br/>React 19 + Vite + Service Worker]
+    cdn_client[Client-side KYC<br/>face-api.js + Tesseract.js]
+    express[Node.js 22+ / Express 5<br/>Static SPA + REST API /api/v2/]
+    pg[(PostgreSQL<br/>Data Transaksional & app_media)]
+    wa[WhatsApp Gateway<br/>OTP & Notifikasi Admin]
+    midtrans[Midtrans API<br/>QRIS Dinamis & Webhook]
+    push[Web Push / VAPID<br/>Notifikasi Browser]
 
-    web -->|request / response JSON| gateway
-    gateway --> django
-    django --> pg
-    django --> redis
-    django -->|event asynchronous| cass
-    django -->|publish status| mqtt
-    mqtt -->|status berizin| web
-    gateway -->|upload terotorisasi| django
-    django -->|metadata dan kontrol akses| pg
-    django -->|file / job media| store
-    store --> cpp
-    cpp -->|varian gambar| store
-    store --> cdn
-    cdn -->|media publik| web
+    user -->|HTTPS SPA & JSON /api/v2/| express
+    user <--> cdn_client
+    express -->|pg pool + transaksi| pg
+    express -->|kirim OTP & info booking| wa
+    express -->|buat transaksi QRIS| midtrans
+    midtrans -->|webhook status bayar| express
+    express -->|push notification| push
+    push --> user
 ```
 
-## Stack target
+## Stack Teknologi
 
-| Lapisan | Bahasa / teknologi | Penerapan pada iGadget Phone |
+| Lapisan | Teknologi | Peran pada iGadget Phone |
 | --- | --- | --- |
-| Web client | JavaScript + React | Beranda, katalog, autentikasi, verifikasi, booking, pembayaran, akun, dan dashboard admin. Vite menjadi alat build. IndexedDB/Cache API hanya untuk cache tampilan non-sensitif. |
-| API gateway dan load balancer | HTTPS REST sebagai kontrak utama; GraphQL dapat ditambahkan untuk kebutuhan agregasi client; MQTT over WebSocket untuk event status real-time | Memvalidasi autentikasi, otorisasi, rate limit, dan meneruskan request ke layanan domain. REST dipakai sebagai kontrak web; MQTT mengirim notifikasi booking/pembayaran tanpa menjadikan client sumber status. |
-| Backend domain | Python + Django / Django REST Framework | Menjadi backend utama untuk Auth & User, Catalog & Inventory, Verification, Booking & Availability, Payment, Notification, dan Admin. Aturan bisnis lama dipindahkan ke layanan domain ini. |
-| Backend performa | C++ | Worker media untuk validasi lanjutan, resize, kompresi, dan pembuatan thumbnail foto unit/profil. Django tetap mengatur izin, metadata, serta keputusan bisnis. |
-| Cache dan data sementara | Redis | Cache katalog, sesi/token revocation bila dipakai, batas percobaan OTP, dan antrean tugas sementara. Cache tidak menyimpan sumber kebenaran booking atau pembayaran. |
-| Database relasional utama | PostgreSQL | Sumber kebenaran user, perangkat, stok, tarif, promo, pengiriman, booking, verifikasi, dan pembayaran. Relasi serta transaksi booking berada di sini. |
-| Data aktivitas bervolume tinggi | Apache Cassandra | Arsip append-only untuk riwayat perubahan status booking, audit aktivitas, dan hasil pengiriman notifikasi ketika volumenya membutuhkan penyimpanan terdistribusi. Bukan sumber kebenaran status transaksi. |
-| Media | Object storage dengan pola Haystack Store / Directory / Cache dan CDN | Foto unit, foto profil, KTP/selfie, dan bukti pembayaran dipindahkan dari `assets/uploads/`. Metadata/izin media ada di PostgreSQL; file disajikan melalui URL terbatas atau CDN sesuai tingkat privasi. |
+| **Frontend (SPA & PWA)** | React 19, Vite 8, `lucide-react`, `motion`, `sw.js` | Antarmuka pelanggan & admin (beranda, katalog, promo, auth, booking, QRIS, e-KYC, akun, pengaturan, dashboard admin). Dibangun ke `assets/react/` (`app.js`, `style.css`, dan chunk per halaman). |
+| **Design System & CSS** | `tokens.css`, `style.css`, `legacy.css`, `dark-surfaces.css`, CSS per fitur | Token warna light/dark terpadu, breakpoint responsif terstandar (`480px`, `640px`, `768px`, `1024px`), dan dukungan tema gelap (`data-theme="dark"`). |
+| **Client-side e-KYC** | `face-api.js` (weights di `frontend/public/face-api/`) & `Tesseract.js` | Deteksi wajah, landmark, pencocokan wajah selfie vs e-KTP, dan OCR KTP di browser sebelum dikirim ke server. |
+| **Backend & Static Host** | Node.js 22+, Express 5, `compression`, `cors`, `multer`, `bcryptjs`, `web-push` | Melayani file statis SPA, aset publik `/assets/`, serta seluruh endpoint REST `/api/v2/`. |
+| **Database & Media Store** | PostgreSQL (`pg`) | Sumber kebenaran tunggal untuk akun, unit, stok, promo, tarif wilayah, booking, notifikasi, dan tabel `app_media` (penyimpanan biner foto profil, foto unit, dan dokumen e-KYC agar tidak bergantung pada filesystem ephemeral). |
+| **Integrasi Eksternal** | WhatsApp Gateway, Midtrans QRIS, Web Push (VAPID) | Pengiriman OTP & alert booking ke admin via WhatsApp, pembayaran QRIS dinamis + verifikasi webhook Midtrans, serta notifikasi push browser. |
 
-### Catatan tentang Haystack
+## Struktur Direktori Utama
 
-Haystack pada diagram diperlakukan sebagai pola penyajian media: Store menyimpan objek, Directory memetakan identitas objek ke lokasi, Cache melayani objek populer, lalu CDN mendistribusikannya. Haystack adalah sistem penyimpanan foto berskala besar yang dibangun Meta, sehingga bukan paket object storage yang langsung dapat dipasang di XAMPP. Adapter object storage akan memisahkan aplikasi dari provider; pilihan implementasi untuk development/hosting ditetapkan saat tahap media. [Referensi desain Haystack dari Meta](https://engineering.fb.com/2009/04/30/core-infra/needle-in-a-haystack-efficient-storage-of-billions-of-photos/) dan [paper USENIX](https://www.usenix.org/legacy/event/osdi10/tech/full_papers/Beaver.pdf).
+```text
+igadgetphone/
+├── index.html                  # Entry HTML SPA (root web)
+├── manifest.webmanifest        # Konfigurasi PWA
+├── sw.js                       # Service Worker (cache & Web Push)
+├── .htaccess                   # Aturan Apache lokal (proxy /api/v2/ -> :8000 & SPA fallback)
+├── render.yaml                 # Konfigurasi deploy Render (Node.js runtime)
+├── assets/
+│   ├── react/                  # Hasil build Vite (app.js, style.css, chunks, manifest)
+│   ├── img/ & video/           # Aset statis publik (banner, hero-frames, voucher, poster)
+│   └── uploads/                # Direktori upload lokal (akses /assets/uploads/kyc diblokir)
+├── frontend/
+│   ├── vite.config.js          # Build ke ../assets/react & proxy dev ke 127.0.0.1:8000
+│   ├── public/face-api/        # Model & library face-api.js lokal
+│   └── src/
+│       ├── main.jsx            # Router berbasis query ?view=... + CookieConsent + ErrorBoundary
+│       ├── runtime.jsx         # SiteChrome, NotificationCenter, CustomSelect, session provider
+│       ├── api.js              # Klien HTTP /api/v2/ + manajemen CSRF token
+│       ├── icons.jsx           # Adapter ikon vektor Lucide React
+│       ├── i18n.js             # Dukungan multi-bahasa (ID/EN)
+│       ├── admin.jsx           # Panel administrasi lengkap
+│       ├── tokens.css          # Token desain terpadu & kelas utilitas
+│       └── pages/              # Modul halaman lazy-loaded (home, catalog, promos, auth,
+│                               # booking, bookings, qris, account, settings, profile-editor,
+│                               # whatsapp, kyc, help, admin-route)
+├── backend/
+│   ├── package.json            # Dependensi Node.js (Express 5, pg, bcryptjs, multer, web-push)
+│   ├── src/
+│   │   ├── server.js           # Server Express, auth/CSRF, seluruh route /api/v2/, SPA fallback
+│   │   └── db.js               # Pool koneksi PostgreSQL & helper query/transaksi
+│   ├── scripts/                # Skrip utilitas (mis. setup_vapid.mjs)
+│   ├── apps/ & config/         # Referensi migrasi Django lama (tidak dijalankan di runtime)
+│   └── manage.py               # Entry Django lama (tidak dipakai di runtime)
+└── scripts/                    # Skrip setup & start lokal PowerShell (start-local.ps1, dll.)
+```
 
-## Pemetaan fitur lama ke layanan target
+## Modul & Endpoint Backend (`/api/v2/`)
 
-| Fitur yang sudah ada | Layanan target | Data utama |
+Seluruh kontrak API dilayani oleh `backend/src/server.js`:
+
+| Domain | Endpoint Utama | Keterangan |
 | --- | --- | --- |
-| Registrasi, login, profil, role | Auth & User (Django) | PostgreSQL: `ig_users` dimigrasikan menjadi model user/profil. Redis hanya untuk sesi sementara, throttling, dan pencabutan token bila diperlukan. |
-| Unit, tarif, stok tersedia, promo | Catalog & Inventory (Django) | PostgreSQL: perangkat, tarif, stok, promo. Redis dapat menyimpan cache katalog yang dapat dihitung ulang. |
-| WhatsApp OTP dan e-KYC | Verification (Django) | PostgreSQL: status verifikasi dan metadata; file KTP/selfie ke object storage privat. Redis untuk batas percobaan/kedaluwarsa OTP. |
-| Booking, jadwal, durasi, wilayah, pengiriman | Booking & Availability (Django) | PostgreSQL transaksional; ketersediaan final dihitung dan dikunci di database saat booking dibuat. Cassandra menerima salinan peristiwa status secara asynchronous. |
-| QRIS, COD, Midtrans, pembatalan, pengembalian | Payment + Booking (Django) | PostgreSQL adalah sumber status pembayaran dan booking. Redis/MQTT hanya menyampaikan status terbaru; webhook Midtrans tetap diverifikasi server. |
-| Dashboard, pengelolaan unit/promo/pengguna, analitik | Admin (Django) | PostgreSQL untuk data operasional; Cassandra untuk audit/event volume tinggi bila diperlukan. |
-| Foto unit/profil, KTP/selfie, bukti pembayaran | Media service + C++ worker | Object storage untuk bytes, PostgreSQL untuk metadata dan hak akses, CDN untuk media publik. Dokumen identitas dan bukti pembayaran tidak disajikan sebagai media publik. |
+| **Sistem & Keamanan** | `GET /healthz`, `GET /api/v2/health/`, `GET /api/v2/csrf/` | Health check & penerbitan token CSRF. Mutasi `/api/v2/` wajib menyertakan CSRF token (kecuali webhook Midtrans). |
+| **Auth & Profil** | `GET /auth/me/`, `POST /auth/login/`, `POST /auth/register/`, `POST /auth/logout/`, `PATCH /auth/profile/`, `POST /auth/password/otp/` | Sesi disimpan di cookie HTTP-only bertanda tangan. Login kompatibel dengan hash `bcrypt` maupun hash `PBKDF2` Django lama. |
+| **Verifikasi (WA & e-KYC)** | `POST /verification/whatsapp/`, `GET/POST /verification/kyc/`, `POST /verification/kyc/draft/`, `POST /verification/kyc/review-request/`, `GET /verification/kyc/media/:kind/` | Verifikasi OTP WhatsApp dan unggah dokumen KTP + selfie privat. |
+| **Katalog & Voucher** | `GET /catalog/`, `GET /booking-options/`, `GET /booking-availability/`, `POST /vouchers/validate/` | Daftar unit, promo aktif, tarif ongkir per kecamatan/desa Sumenep, cek ketersediaan jadwal, dan validasi voucher di server. |
+| **Booking & Pengembalian** | `GET/POST /bookings/`, `POST /bookings/:id/cancel/`, `POST /bookings/:id/return-request/` | Pembuatan booking dalam transaksi PostgreSQL (validasi ulang stok, tarif, diskon, ongkir, WA & e-KYC), pembatalan, dan pengajuan pengembalian. |
+| **Pembayaran (QRIS & COD)** | `GET /payments/qris/status/`, `POST /payments/midtrans/webhook/` | Integrasi Midtrans QRIS dinamis dan callback webhook terverifikasi server. |
+| **Notifikasi & Media** | `GET/POST /notifications/`, `GET /notifications/push-config/`, `POST /notifications/push-subscription/`, `GET /media/:key/` | Kotak masuk notifikasi, langganan Web Push, dan penyajian media dari PostgreSQL `app_media`. |
+| **Administrasi** | `/admin/catalog/`, `/admin/shipping-rates/`, `/admin/users/*`, `/admin/bookings/:id/*`, `/admin/reports/` | Pengelolaan unit, promo, ongkir wilayah, verifikasi e-KYC/status user, persetujuan/pengembalian booking, dan laporan analitik. |
 
-## Alur request web
+## Alur Bisnis Utama
 
-### Baca katalog
+### 1. Pembuatan Booking (COD & QRIS)
+1. Pelanggan memilih unit, jadwal, durasi, metode pengambilan (`outlet`/`delivery`), promo/voucher, dan metode bayar (`cod` atau `qris`) di `pages/booking.jsx`.
+2. `POST /api/v2/bookings/` memvalidasi syarat WA & e-KYC, mengunci dan mengecek stok dalam transaksi PostgreSQL, serta menghitung ulang seluruh tarif, ongkir, dan diskon di server.
+3. Setelah booking dibuat:
+   - **QRIS**: pelanggan diarahkan ke `pages/qris.jsx` (`?view=qris&code=...`) untuk memindai QR Midtrans; status lunas diperbarui lewat webhook `/api/v2/payments/midtrans/webhook/` dan polling `/api/v2/payments/qris/status/`.
+   - **COD**: pelanggan langsung diarahkan ke halaman booking (`?view=booking`), yang menampilkan kartu status aktif terpadu (`CurrentBookingCard` di `pages/bookings.jsx`) lengkap dengan stepper progres, detail jadwal/pembayaran, tombol salin kode booking, timer sewa aktif (saat disetujui), ajukan pengembalian, dan pembatalan.
 
-```text
-React -> HTTPS REST -> API Gateway -> Catalog service (Django)
-      -> Redis cache bila tersedia -> PostgreSQL untuk data terbaru
-      <- JSON unit, tarif, promo, dan stok tersedia
-```
+### 2. Penyimpanan & Akses Media
+- Foto unit, foto profil, serta dokumen KTP/selfie disimpan di tabel PostgreSQL `app_media` sehingga aman untuk deployment stateless.
+- Media publik dilayani melalui `GET /api/v2/media/:key/`, sedangkan dokumen e-KYC hanya dapat diakses oleh pemilik akun (`/api/v2/verification/kyc/media/:kind/`) atau admin (`/api/v2/admin/users/:userId/media/:kind/`). Akses langsung ke `/assets/uploads/kyc` diblokir di level Express dan `.htaccess`.
 
-### Buat booking
+## Mode Jalankan & Deployment
 
-```text
-React -> HTTPS REST -> API Gateway (auth, CSRF, rate limit)
-      -> Booking service (Django)
-      -> Auth/Verification memastikan user, WhatsApp, dan e-KYC memenuhi syarat
-      -> PostgreSQL transaction: cek ulang stok, promo, tarif, jadwal; simpan booking
-      -> Redis invalidasi cache katalog; Cassandra menerima event status async
-      -> Notification service mengirim MQTT event pada topik user yang terotorisasi
-      <- React menerima booking ID dan status awal
-```
+- **Development Lokal**:
+  - Jalankan backend (`npm run dev` di `backend/`, port `8000`) dan frontend Vite (`npm run dev` di `frontend/`, port `5173`), atau gunakan `scripts/start-local.ps1`.
+  - Alternatif Apache XAMPP: build frontend (`npm run build`), lalu akses via Apache yang mem-proxy `/api/v2/` ke `127.0.0.1:8000` sesuai `.htaccess`.
+- **Production (`render.yaml`)**:
+  - Build: `npm ci --prefix backend && npm ci --prefix frontend --include=dev && npm run build --prefix frontend`
+  - Start: `npm start --prefix backend` (Express melayani static SPA, `/assets/*`, dan `/api/v2/*` pada satu service).
 
-Browser tidak mengirim nilai harga final atau mengubah status booking sendiri. Backend menghitung kembali tarif, ongkir, diskon, syarat verifikasi, dan ketersediaan ketika request diproses.
+## Aturan Keamanan & Konsistensi
 
-### Pembayaran QRIS
-
-```text
-React -> Payment API (Django) -> Midtrans: buat transaksi QRIS
-      <- React menampilkan QR dan waktu kedaluwarsa
-Midtrans -> HTTPS webhook -> API Gateway -> Payment service
-      -> verifikasi signature dan idempotensi -> update PostgreSQL
-      -> publish status ke MQTT; React menerima status/polling API
-```
-
-Client tidak boleh menetapkan pembayaran lunas. Callback yang gagal diverifikasi tidak mengubah data transaksi.
-
-### Upload dan sajian media
-
-```text
-React -> HTTPS upload -> API Gateway -> Django memeriksa role, izin, MIME, dan ukuran
-      -> object storage privat/publik yang sesuai -> PostgreSQL simpan metadata
-      -> C++ worker membuat varian gambar -> CDN/cache melayani foto unit yang publik
-```
-
-KTP, selfie, profil privat, dan bukti bayar memerlukan akses terotorisasi; CDN publik hanya untuk aset katalog yang memang boleh dilihat umum.
-
-### Real-time
-
-```text
-Django -> MQTT broker -> React (MQTT over WebSocket)
-```
-
-Event minimal berisi `booking_id`, status ringkas, dan waktu perubahan. Autentikasi broker membatasi client pada topik miliknya sendiri. Data pribadi, QRIS secret, dan bukti transaksi tidak dimasukkan ke payload event.
-
-## Impor data dari sistem lama
-
-Kode web PHP sudah dipensiunkan. PostgreSQL adalah satu-satunya database runtime; MySQL hanya dapat dipakai sebagai sumber baca untuk mengimpor data yang sudah ada. Tidak ada dual-write atau halaman fallback.
-
-1. Gunakan `backend/apps/catalog/management/commands/import_legacy_catalog.py --dry-run` untuk melihat jumlah pengguna, unit, promo, tarif kirim, dan booking yang tersedia pada MySQL.
-2. Jalankan impor hanya setelah schema PostgreSQL dibuat. Impor mempertahankan ID dan hash password agar akun lama tetap bisa masuk; hash bcrypt diganti ke hash Django setelah autentikasi berhasil.
-3. Rekonsiliasi jumlah data, status booking/pembayaran, dan file media privat. File e-KYC lokal yang ditemukan disalin ke direktori privat backend.
-4. Pastikan backup sumber tersedia sebelum menonaktifkan MySQL. Setelah PostgreSQL dipakai untuk perubahan baru, jangan mengulang impor tanpa rekonsiliasi karena upsert dapat menimpa data target.
-5. Redis dapat diaktifkan untuk cache dan throttling. Tambahkan Cassandra, MQTT, object storage/CDN, worker C++, dan gateway/load balancer terkelola pada tahap infrastruktur berikutnya.
-
-## Tahapan implementasi
-
-| Tahap | Hasil |
-| --- | --- |
-| 1. React web | Selesai untuk halaman web; akses data melalui API, bukan query view server. |
-| 2. Django REST API | Auth, katalog, verification, booking, payment, dan admin tersedia. |
-| 3. PostgreSQL | Menjadi database runtime target; impor MySQL dan rekonsiliasi dijalankan saat deployment. |
-| 4. Media service | Adapter object storage, migrasi uploads, kontrol akses privat, worker C++ untuk varian gambar, CDN untuk katalog. |
-| 5. Redis + MQTT | Cache aman, throttling/temporary state, dan event perubahan status real-time. |
-| 6. Cassandra | Simpan riwayat/audit append-only jika volume dan kebutuhan retensi sudah terukur. |
-| 7. Cutover | Jalankan impor, verifikasi data, alihkan API ke target production, dan simpan backup database lama sesuai kebijakan retensi. |
-
-## Status implementasi repo
-
-- Seluruh halaman dan alur web berjalan melalui React/Vite; web root adalah `index.html`, tanpa PHP runtime. Apache lokal meneruskan `/api/v2/` ke Django melalui `mod_rewrite` dan `mod_proxy_http`.
-- Django/PostgreSQL menangani auth/session, profil, OTP WhatsApp, e-KYC, katalog, stok, booking, retur, admin, laporan, dan pembayaran Midtrans. Login dapat menerima hash bcrypt lama lalu memperbaruinya setelah autentikasi berhasil.
-- Admin mengelola unit, promo, tarif pengiriman, review e-KYC, booking, dan laporan lewat React. Media e-KYC berada di direktori privat backend; unggah foto unit/profil memakai direktori uploads aplikasi.
-- `backend/apps/catalog/management/commands/import_legacy_catalog.py` adalah alat migrasi opsional satu kali dari MySQL lama. Ia membaca MySQL, menulis PostgreSQL, dan menyediakan `--dry-run`; perintah belum dijalankan dan data belum direkonsiliasi.
-- Redis opsional untuk cache katalog dan throttling OTP. Cassandra, MQTT, object storage/CDN, C++ worker, serta gateway/load balancer terkelola masih merupakan tahap lanjutan. Midtrans dinonaktifkan sampai deployment mengatur kredensial dan webhook.
-- Bundle React perlu dibuat dengan `npm run build` sebelum web statis disajikan. Lihat `SETUP.md` untuk konfigurasi Apache dan Django.
-
-## Aturan kompatibilitas dan keamanan
-
-- PostgreSQL adalah satu-satunya sumber kebenaran untuk stok transaksional, booking, pembayaran, verifikasi, dan akun setelah cutover.
-- Ketersediaan stok diperiksa ulang dalam transaksi PostgreSQL saat booking dibuat; nilai cache hanya untuk tampilan.
-- Pertahankan status booking, syarat WA/e-KYC, formula tarif/diskon/ongkir, callback Midtrans yang terverifikasi, dan batas role admin/pelanggan.
-- Simpan secret provider di environment/secret manager; jangan masukkan secret ke React, MQTT event, log, atau repository.
-- Simpan media identitas dan bukti bayar secara privat. Validasi tipe, ukuran, nama objek acak, dan otorisasi download di server.
-- Redis, Cassandra, MQTT, CDN, dan C++ worker tidak boleh menjadi syarat untuk membaca atau menyelesaikan transaksi inti apabila komponen tersebut sedang tidak tersedia.
-- Gunakan layanan terpisah secara bertahap; Django modular monolith adalah langkah transisi yang menjaga batas domain tanpa menambah beban operasi terlalu dini.
+- PostgreSQL adalah satu-satunya sumber kebenaran untuk stok, harga, status booking, dan status pembayaran; nilai dari client tidak pernah dipercaya untuk perhitungan final.
+- Semua mutasi API dilindungi cookie session HTTP-only bertanda tangan dan verifikasi token CSRF.
+- Secret (`SESSION_SECRET`, `DATABASE_URL`, `MIDTRANS_SERVER_KEY`, `WA_GATEWAY_TOKEN`, private key VAPID) disimpan di environment/file lokal yang di-ignore dan tidak pernah dikirim ke client.
+- Kode Django lama di `backend/apps/` dan `backend/config/` hanya dipertahankan sebagai arsip referensi migrasi dan tidak digunakan pada runtime aktif.
