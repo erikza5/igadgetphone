@@ -50,7 +50,6 @@ export function CurrentBookingCard({ booking, onRefresh }) {
     ? (formattedVillage ? `${booking.district}, ${formattedVillage}` : /sumenep/i.test(booking.district) ? booking.district : `${booking.district}, Sumenep`)
     : 'Sumenep';
   const statusTone = isApproved ? (returnRequested ? 'warning' : 'success') : (waitingQris ? 'info' : 'warning');
-  const statusText = isApproved ? (returnRequested ? 'Menunggu konfirmasi kembali' : 'Disetujui admin') : (waitingQris ? 'Menunggu pembayaran' : 'Menunggu persetujuan');
   const steps = isApproved
     ? [
         { label: 'Diajukan', state: 'done' },
@@ -63,14 +62,6 @@ export function CurrentBookingCard({ booking, onRefresh }) {
         { label: 'Siap disewa', state: 'upcoming' },
       ];
   return <section className={`booking-current-card form-card is-tone-${statusTone} ${isApproved ? 'is-rental-active' : 'is-rental-pending'}`}>
-    <header className="booking-current-head">
-      <div className="booking-current-title">
-        <span className="booking-current-title-icon"><Icon className={`fa-solid ${isApproved ? 'fa-mobile-screen-button' : 'fa-calendar-check'}`} /></span>
-        <span>{isApproved ? 'Rental aktif' : 'Status booking'}</span>
-      </div>
-      <span className={`booking-current-badge is-${statusTone}`}><i aria-hidden="true" />{statusText}</span>
-    </header>
-
     <div className={`booking-flow-message is-${statusTone} ${returnRequested ? 'return-requested' : ''}`}>
       <div className="booking-flow-top">
         <span className="booking-flow-icon"><Icon className={`fa-solid ${isApproved ? (returnRequested ? 'fa-arrow-rotate-left' : 'fa-circle-check') : waitingQris ? 'fa-qrcode' : 'fa-clock'}`} /></span>
