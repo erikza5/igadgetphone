@@ -65,9 +65,10 @@ export function CurrentBookingCard({ booking, onRefresh }) {
     <div className={`booking-flow-message is-${statusTone} ${returnRequested ? 'return-requested' : ''}`}>
       <div className="booking-flow-top">
         <span className="booking-flow-icon"><Icon className={`fa-solid ${isApproved ? (returnRequested ? 'fa-arrow-rotate-left' : 'fa-circle-check') : waitingQris ? 'fa-qrcode' : 'fa-clock'}`} /></span>
-        <div>
-          <h2>{isApproved ? (returnRequested ? 'Menunggu konfirmasi pengembalian' : 'Booking disetujui — unit siap disewa') : (waitingQris ? 'Selesaikan pembayaran Anda' : 'Booking menunggu konfirmasi')}</h2>
-          <p>{isApproved ? (returnRequested ? 'Admin sedang memeriksa pengajuan pengembalian unit Anda.' : 'Ajukan pengembalian setelah selesai menggunakan unit.') : waitingQris ? 'Setelah pembayaran QRIS terkonfirmasi, admin akan meninjau booking ini.' : isCod ? 'Pesanan COD Anda sudah diterima. Admin akan mengonfirmasi booking dan menghubungi Anda melalui WhatsApp.' : 'Kami akan memberi kabar setelah admin menyetujui atau menolak booking.'}</p>
+        <div className="booking-flow-copy">
+          <span className={`booking-flow-pill is-${statusTone}`}><i aria-hidden="true" />{isApproved ? (returnRequested ? 'Konfirmasi kembali' : 'Disetujui admin') : (waitingQris ? 'Menunggu pembayaran' : 'Menunggu persetujuan')}</span>
+          <h2>{isApproved ? (returnRequested ? 'Pengembalian sedang dicek' : 'Unit siap disewa') : (waitingQris ? 'Selesaikan pembayaran Anda' : 'Booking menunggu konfirmasi')}</h2>
+          <p>{isApproved ? (returnRequested ? 'Admin sedang memeriksa pengajuan pengembalian unit Anda.' : 'Ajukan pengembalian setelah selesai menggunakan unit.') : waitingQris ? 'Setelah pembayaran QRIS terkonfirmasi, admin akan meninjau booking ini.' : isCod ? 'Pesanan COD diterima. Admin akan mengonfirmasi dan menghubungi Anda via WhatsApp.' : 'Kami akan memberi kabar setelah admin menyetujui atau menolak booking.'}</p>
         </div>
       </div>
       <ol className="booking-stepper" aria-label="Tahapan booking">
