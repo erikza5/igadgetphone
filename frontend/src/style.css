@@ -247,23 +247,6 @@ a { color: inherit; text-decoration: none; }
   color: var(--muted);
 }
 .payment-card .notice-box { margin: 20px 0; }
-.booking-wait-details {
-  margin: 22px 0 8px;
-  padding: 4px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  text-align: left;
-}
-.booking-wait-details p {
-  display: flex;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-}
-.booking-wait-details p:last-child { border-bottom: 0; }
-.booking-wait-details span { color: var(--muted); }
-.booking-wait-details b { text-align: right; }
 
 /* Admin helpers */
 .shipping-row {
