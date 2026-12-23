@@ -43,7 +43,12 @@ export function CurrentBookingCard({ booking, onRefresh }) {
     } catch {}
   }
   const startTime = String(booking.start_time || '').slice(0, 5);
-  const locationText = [booking.district, booking.village ? booking.village.toLocaleLowerCase('id-ID').replace(/\b\w/g, (c) => c.toUpperCase()) : ''].filter(Boolean).join(' · ');
+  const formattedVillage = booking.village
+    ? booking.village.toLocaleLowerCase('id-ID').replace(/\b\w/g, (c) => c.toUpperCase())
+    : '';
+  const locationText = booking.district
+    ? (formattedVillage ? `${booking.district}, ${formattedVillage}` : /sumenep/i.test(booking.district) ? booking.district : `${booking.district}, Sumenep`)
+    : 'Sumenep';
   const statusTone = isApproved ? (returnRequested ? 'warning' : 'success') : (waitingQris ? 'info' : 'warning');
   const statusText = isApproved ? (returnRequested ? 'Menunggu konfirmasi kembali' : 'Disetujui admin') : (waitingQris ? 'Menunggu pembayaran' : 'Menunggu persetujuan');
   const steps = isApproved
@@ -60,7 +65,7 @@ export function CurrentBookingCard({ booking, onRefresh }) {
   return <section className={`booking-current-card form-card is-tone-${statusTone} ${isApproved ? 'is-rental-active' : 'is-rental-pending'}`}>
     <header className="booking-current-head">
       <div className="booking-current-title">
-        <span className="booking-current-title-icon"><Icon className={`fa-solid ${isApproved ? 'fa-mobile-screen-button' : 'fa-clipboard-check'}`} /></span>
+        <span className="booking-current-title-icon"><Icon className={`fa-solid ${isApproved ? 'fa-mobile-screen-button' : 'fa-calendar-check'}`} /></span>
         <span>{isApproved ? 'Rental aktif' : 'Status booking'}</span>
       </div>
       <span className={`booking-current-badge is-${statusTone}`}><i aria-hidden="true" />{statusText}</span>
@@ -68,7 +73,7 @@ export function CurrentBookingCard({ booking, onRefresh }) {
 
     <div className={`booking-flow-message is-${statusTone} ${returnRequested ? 'return-requested' : ''}`}>
       <div className="booking-flow-top">
-        <span className="booking-flow-icon"><Icon className={`fa-solid ${isApproved ? (returnRequested ? 'fa-rotate-left' : 'fa-circle-check') : waitingQris ? 'fa-qrcode' : 'fa-clock'}`} /></span>
+        <span className="booking-flow-icon"><Icon className={`fa-solid ${isApproved ? (returnRequested ? 'fa-arrow-rotate-left' : 'fa-circle-check') : waitingQris ? 'fa-qrcode' : 'fa-clock'}`} /></span>
         <div>
           <h2>{isApproved ? (returnRequested ? 'Menunggu konfirmasi pengembalian' : 'Booking disetujui — unit siap disewa') : (waitingQris ? 'Selesaikan pembayaran Anda' : 'Booking menunggu konfirmasi')}</h2>
           <p>{isApproved ? (returnRequested ? 'Admin sedang memeriksa pengajuan pengembalian unit Anda.' : 'Ajukan pengembalian setelah selesai menggunakan unit.') : waitingQris ? 'Setelah pembayaran QRIS terkonfirmasi, admin akan meninjau booking ini.' : isCod ? 'Pesanan COD Anda sudah diterima. Admin akan mengonfirmasi booking dan menghubungi Anda melalui WhatsApp.' : 'Kami akan memberi kabar setelah admin menyetujui atau menolak booking.'}</p>
@@ -87,7 +92,7 @@ export function CurrentBookingCard({ booking, onRefresh }) {
       <div className="booking-current-unit-copy">
         <small>UNIT YANG DISEWA</small>
         <b>{booking.unit_name}</b>
-        {locationText && <span><Icon className="fa-solid fa-location-dot" /> {locationText}</span>}
+        <span><Icon className="fa-solid fa-location-dot" /> {locationText}</span>
       </div>
       <div className="booking-current-price">
         <small>Total booking</small>
@@ -103,7 +108,7 @@ export function CurrentBookingCard({ booking, onRefresh }) {
         <dd className="booking-code-value">
           <b>{booking.booking_code}</b>
           <button type="button" className={`booking-copy-btn ${copied ? 'is-copied' : ''}`} onClick={copyCode} aria-label="Salin kode booking">
-            <Icon className={`fa-regular ${copied ? 'fa-circle-check' : 'fa-copy'}`} />
+            <Icon className={copied ? 'fa-solid fa-check' : 'fa-regular fa-copy'} />
             <span>{copied ? 'Disalin' : 'Salin'}</span>
           </button>
         </dd>
@@ -125,7 +130,7 @@ export function CurrentBookingCard({ booking, onRefresh }) {
     {(waitingQris || (isApproved && !returnRequested) || (!isApproved && booking.payment_status !== 'paid')) && <div className="booking-current-actions">
       {waitingQris && <a className="button button-primary booking-flow-action" href={routeHref('qris', { code: booking.booking_code })}>Lanjutkan pembayaran QRIS <Icon className="fa-solid fa-arrow-right" /></a>}
       {isApproved && !returnRequested && <button className="button button-primary booking-flow-action" disabled={busy} onClick={() => perform(bookingApi.requestReturn)}>{busy ? 'Mengirim...' : 'Ajukan pengembalian unit'}</button>}
-      {!isApproved && booking.payment_status !== 'paid' && <button className="booking-cancel-button" type="button" disabled={busy} onClick={cancelBooking}><Icon className="fa-regular fa-circle-xmark" /> Batalkan booking</button>}
+      {!isApproved && booking.payment_status !== 'paid' && <button className="booking-cancel-button" type="button" disabled={busy} onClick={cancelBooking}><Icon className="fa-solid fa-trash-can" /> Batalkan booking</button>}
     </div>}
   </section>;
 }
