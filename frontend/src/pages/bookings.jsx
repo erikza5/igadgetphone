@@ -82,7 +82,7 @@ export function CurrentBookingCard({ booking, onRefresh }) {
     <div className="booking-current-unit">
       <div className="booking-current-thumb">{booking.unit_image ? <img src={assetUrl(booking.unit_image)} alt={booking.unit_name} /> : <Icon className="fa-solid fa-mobile-screen-button" />}</div>
       <div className="booking-current-unit-copy">
-        <small>UNIT YANG DISEWA</small>
+        <small>Unit yang disewa</small>
         <b>{booking.unit_name}</b>
         <span><Icon className="fa-solid fa-location-dot" /> {locationText}</span>
       </div>
